@@ -364,7 +364,7 @@ Tick these off in this file as they're completed. Don't start a phase until the 
 
 ### Phase 0: Accounts (owner, can start today)
 
-- [ ] Private GitHub repo created; this file and `CLAUDE.md` committed.
+- [x] Private GitHub repo created; this file and `CLAUDE.md` committed. (2026-11-22: github.com/PalakSanghvi1/AnupTrades)
 - [ ] Alpaca account opened; paper API keys generated. Set the paper account's starting balance to $10,000 if the dashboard offers that. If it doesn't, tell Claude Code, so the risk engine treats only $10,000 of the paper balance as usable equity.
 - [ ] Schwab: options trading approval applied for, and a Trader API (Individual) app registered on the developer portal. Both involve review time, so start now even though they're not needed until Phase 9.
 - [ ] Email, Slack, or Discord credentials gathered for whichever channels will be used.
