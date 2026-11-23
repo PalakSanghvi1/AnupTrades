@@ -1,0 +1,30 @@
+# Secrets: never commit these. Real keys live in .env only.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+token*.json
+schwab_token*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Run lock (only one run may write state at a time)
+state/.lock
+
+# Claude Code local-only settings
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

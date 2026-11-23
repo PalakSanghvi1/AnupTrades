@@ -1,0 +1,499 @@
+# Options Trading Agent: Build Plan
+
+**Audience:** Claude Code, working locally in this repo with the owner.
+**How to use it:** Read the whole file before writing code. `CLAUDE.md` holds the standing rules; this file holds what to build and in what order. Ask the owner the questions in section 13 before starting Phase 1. Ask again whenever a decision affects money or risk.
+
+Plan written 2026-11-22. The external facts in section 12 were checked that day. Re-verify any you depend on before building against them.
+
+---
+
+## 1. What we're building
+
+An agent that researches US stocks every trading day, proposes options trades, places them through a rule-enforcing execution layer, journals its reasoning, and improves a knowledge base from the results.
+
+It trades paper money on Alpaca first. It moves to real money at Schwab only after passing the written gates in section 11.
+
+Not in scope: intraday or high-frequency trading, a backtesting engine, multiple users, or any account other than the owner's own.
+
+## 2. Owner's decisions so far
+
+| Topic | Decision |
+|---|---|
+| Paper broker | Alpaca paper account, sized to match the planned live account ($10,000) |
+| Live broker | Schwab (Trader API, Individual) |
+| Live rollout | Start with $500 to $1,000, then $10,000, then more as trust grows |
+| Strategies | Agent chooses, within capped-loss strategies: long calls and puts, defined-risk spreads, cash-secured puts and covered calls (wheel). Stock may be held from assignment or as a deliberate repair when that limits losses |
+| Trade length | Owner described "calls/puts ranging from 3-10 days". Meaning to be confirmed (section 13, Q1) |
+| Profit goal | About $100 per day on $10k, **aspirational only**. Risk limits always win |
+| Max drawdown | 10% from the account's high: halt and wait for the owner |
+| Universe | Large caps with liquid options, plus anything else that passes a hard liquidity filter |
+| Cadence | Undecided. Start with one run per trading day; design for adding more |
+| Live autonomy | Owner approves each trade at first; switch to automatic within limits after a track record |
+| Reports and approvals | Claude mobile app, email, and Slack/Discord all built, switchable in config |
+| Run location | Undecided. Must work both as a cloud scheduled task and on the owner's computer |
+| Data budget | Spend what's needed; list the costs |
+| Owner's experience | New to options. Reports and knowledge base must explain terms in plain language |
+
+## 3. Design principles
+
+These apply to every phase. If a later instruction conflicts with one, stop and ask the owner.
+
+1. **The agent proposes; code decides.** The LLM never sends an order to a broker directly. It writes a structured proposal. Deterministic code validates it against hard limits and submits it.
+2. **Risk comes before the target.** The profit goal is a scoreboard. No trade is ever taken, sized up, or held longer in order to reach it. "No trade today" is a normal outcome.
+3. **The owner owns the limits.** `config/charter.md` and `config/risk_limits.yaml` are changed only when the owner asks in conversation. The agent may suggest changes in its reports.
+4. **Git is the memory.** Cloud runs start from a fresh clone, so anything not committed and pushed is lost. Knowledge, journals, and state all live in the repo.
+5. **The broker is the source of truth.** Positions and cash come from the broker each run. The local ledger is reconciled against it, never the other way round.
+6. **Be pessimistic about paper results.** Paper fills are simulated and flatter the strategy. Keep a second, pessimistic P&L alongside the broker's.
+7. **Fail closed.** Stale quotes, an API error, a ledger mismatch, a missing config value, or a closed market all mean: take no trading action, write down what happened, notify the owner.
+8. **Write for a beginner.** Every proposal states the maximum loss in dollars, the breakeven, and what has to happen for it to profit.
+9. **Keep the core broker-agnostic.** Everything outside `brokers/` works against an interface, so swapping Alpaca for Schwab touches one adapter.
+
+## 4. Architecture
+
+```
+            Run trigger (manual, cloud scheduled task, or desktop scheduled task)
+                                        │
+                                        ▼
+┌──────────────────────────── Agent (Claude Code session) ────────────────────────────┐
+│ 1. trader status        clock, mode, halts, account, open positions                  │
+│ 2. Read kb/ and journal/                                                             │
+│ 3. Manage open positions against their written exit plans                            │
+│ 4. Screen, then research a few candidates (news, filings, estimates, chain)          │
+│ 5. Write proposals (JSON) with thesis and exit plan                                  │
+│ 6. Journal, update kb/, send report, commit and push                                 │
+└───────────────────────────────────────┬──────────────────────────────────────────────┘
+                                        │ proposals only
+                                        ▼
+┌──────────────────────── Execution layer (plain Python, no LLM) ──────────────────────┐
+│ Schema check → risk engine → approval check → fresh-quote check → broker adapter     │
+│ Logs every decision. Rejects with a reason. Enforces halts and the kill switch.      │
+└───────────────────────────────────────┬──────────────────────────────────────────────┘
+                                        ▼
+                     Broker adapter: Alpaca (paper) │ Schwab (live)
+```
+
+The `trader` CLI is the only interface the agent uses for account data, quotes, proposals, and orders.
+
+**Do not give the trading agent the Alpaca MCP server's order tools.** That server can place orders directly, which bypasses the risk engine. If it's used at all, restrict it to read-only toolsets.
+
+**Known weakness, and the fix.** During the paper phase the executor runs inside the agent's session, so the agent could in principle call the broker API itself. Permission rules and hooks (Phase 1) discourage this but are not a sandbox. That is acceptable with paper money. Before any live trading, the executor must move out of the agent's session so live broker credentials never exist where the LLM runs (Phase 9).
+
+## 5. Repo layout
+
+```
+.
+├── CLAUDE.md                     standing rules for build sessions and trading runs
+├── BUILD_PLAN.md                 this file; keep the phase checklist current
+├── README.md                     setup and day-to-day commands, for the owner
+├── pyproject.toml
+├── .env.example                  names of required secrets; real .env is gitignored
+├── .claude/
+│   ├── settings.json             permission rules and hooks (section 6.4)
+│   └── skills/
+│       ├── daily-run/            the trading-day procedure (section 8)
+│       ├── evaluate-candidate/   how to research one company and its options
+│       ├── manage-position/      checking an open trade against its exit plan
+│       ├── post-trade-review/    grading a closed trade
+│       └── weekly-review/        scorecard, lessons, knowledge-base cleanup
+├── config/
+│   ├── charter.md                owner's goals and preferences   (owner-edited only)
+│   ├── risk_limits.yaml          hard limits, by profile          (owner-edited only)
+│   ├── settings.yaml             mode, broker, approvals, notifications, run size
+│   └── universe.yaml             liquidity filter, allow list, deny list
+├── src/trader/
+│   ├── cli.py                    single entry point
+│   ├── models.py                 Proposal, Order, Fill, Position, AccountSnapshot
+│   ├── brokers/                  base.py (interface), alpaca.py, schwab.py
+│   ├── data/                     quotes, option chains, news, fundamentals, calendar
+│   ├── risk/                     rules.py (one function per rule), engine.py
+│   ├── execution/                executor.py, approvals.py, halts.py
+│   ├── ledger/                   store.py, reconcile.py, metrics.py
+│   ├── notify/                   base.py, claude_session.py, email.py, slack.py, discord.py
+│   └── reports/                  daily.py, scorecard.py
+├── kb/
+│   ├── README.md                 index and writing conventions
+│   ├── trading/                  glossary.md, strategies/, lessons.md, hypotheses.md
+│   ├── companies/                one file per ticker
+│   ├── market/                   notes on the current market backdrop
+│   └── watchlist.md
+├── journal/
+│   ├── daily/YYYY-MM-DD.md
+│   ├── trades/<trade-id>.md      thesis at entry, updates, review at exit
+│   └── reviews/YYYY-Www.md
+├── state/                        proposals/, approvals/, orders.jsonl, fills.jsonl,
+│                                 equity.jsonl, halt.json
+├── scripts/                      schwab_auth.py, run wrappers
+└── tests/
+```
+
+Stack: Python 3.12, `uv`, `alpaca-py`, `pydantic`, `pytest`, `ruff`. State is JSON and JSONL files in the repo so it survives fresh clones and shows up in diffs. Only one run may write state at a time; use a lock file and refuse to start if one is held.
+
+## 6. Configuration
+
+### 6.1 `config/charter.md` (owner-edited)
+
+Create it with this starting content and have the owner review it:
+
+```markdown
+# Charter
+
+## Purpose
+Grow the account by trading options on liquid US stocks, while protecting capital first.
+
+## Goals
+- Aspirational: average about $100 per trading day on a $10,000 account.
+  This is a scoreboard, not a quota. Never take or enlarge a trade to reach it.
+- Hard: never lose more than 10% from the account's high without stopping for my review.
+
+## Preferences
+- Short swing trades, roughly 3 to 10 trading days. (Exact meaning: see settings.)
+- Strategies with a known maximum loss.
+- Holding stock is acceptable after assignment, or as a deliberate step to limit a loss,
+  with a written reason. It is not a way to avoid admitting a trade failed.
+- Large, liquid names first. Others only if they pass the liquidity filter.
+
+## How I want to be told things
+- I'm new to options. Explain terms the first time they appear in a report.
+- For every trade: what I can lose in dollars, the breakeven, what has to happen to win.
+- Tell me when you did nothing and why.
+```
+
+### 6.2 `config/risk_limits.yaml` (owner-edited)
+
+These are starting values for the owner to edit, not recommendations. The risk engine reads the active profile and rejects anything outside it. Put absolute ceilings in code as constants so a bad config value can't remove a limit.
+
+```yaml
+profiles:
+  paper_10k:                       # also used for the $10k live stage
+    account:
+      max_drawdown_halt_pct: 10    # from equity high-water mark; halts until owner resets
+      daily_loss_halt_pct: 3       # no new entries for the rest of the day
+      weekly_loss_halt_pct: 6      # no new entries for the rest of the week
+    per_trade:
+      max_loss_pct: 2              # max defined loss per trade ($200 on $10k)
+    portfolio:
+      max_open_positions: 5
+      max_total_risk_pct: 20       # sum of max losses across open option positions
+      max_per_ticker_exposure_pct: 30   # premium at risk + collateral + stock value
+      max_new_entries_per_day: 3
+    strategies_allowed:
+      - long_call
+      - long_put
+      - debit_spread
+      - credit_spread
+      - iron_condor
+      - cash_secured_put
+      - covered_call
+      - stock_from_assignment
+      - stock_repair               # needs a written reason; counts toward ticker exposure;
+                                   # adding to a losing position needs owner approval
+    strategies_forbidden:
+      - naked_call
+      - uncovered_put
+      - short_stock
+      - any_position_with_undefined_max_loss
+      - borrowing_on_margin
+    orders:
+      option_order_types: [limit]  # no market orders on options
+      max_quote_age_seconds: 60
+    liquidity:
+      min_open_interest: 500
+      min_option_volume: 100
+      max_spread_pct_of_mid: 10
+      min_underlying_avg_volume: 1000000
+    timing:
+      same_day_round_trips: false
+      hold_through_earnings: false      # unless the proposal is tagged as an earnings trade
+      close_before_expiry_days: 1       # never carry a long option into expiration unattended
+      entry_dte_range: null             # set after section 13, Q1
+
+  live_tiny:                       # $500 to $1,000; purpose is testing execution, not returns
+    account:
+      max_drawdown_halt_usd: 150
+      daily_loss_halt_usd: 75
+    per_trade:
+      max_loss_usd: 100
+    portfolio:
+      max_open_positions: 2
+      max_new_entries_per_day: 1
+    strategies_allowed: [long_call, long_put, debit_spread]
+    # other sections inherit from paper_10k
+```
+
+Notes for the build:
+
+- Percent limits don't work on a $500 account (2% is $10), which is why `live_tiny` uses dollar caps. Most strategies are not possible at that size. That stage exists to prove the Schwab plumbing.
+- With a 30% per-ticker cap on $10k, a cash-secured put is only possible on strikes up to about $30. The wheel will be limited to cheaper stocks until the account is larger. Say so in reports instead of loosening the cap.
+- Max loss for a proposal is computed by the risk engine from the legs, never taken from the agent's own number.
+
+### 6.3 `config/settings.yaml`
+
+```yaml
+mode: paper                 # paper | shadow | live     (owner changes this, nobody else)
+broker: alpaca              # alpaca | schwab
+risk_profile: paper_10k
+
+approval:
+  required: false           # paper: false.  live: true until the owner changes it
+  mode: session             # session | github_pr      (section 10)
+  proposal_ttl_minutes: 60  # unapproved proposals expire
+
+notify:
+  channels: [claude_session]      # any of: claude_session, email, slack, discord
+  on: [daily_report, proposal_needs_approval, order_filled, halt, error]
+
+run:
+  timezone: America/New_York
+  max_deep_dives_per_run: 6       # keeps each run inside usage limits
+  profile: daily_single           # daily_single | open_mid_close   (section 8)
+```
+
+`shadow` mode means: do everything, including building the order, but don't submit it. It's used when first pointing at Schwab.
+
+### 6.4 `.claude/settings.json`
+
+- Deny edits to `config/charter.md`, `config/risk_limits.yaml`, `src/trader/risk/**`, and `src/trader/execution/**` during trading runs. Build sessions may edit the code paths, never the two owner files without being asked.
+- Deny shell commands that hit broker order endpoints directly (`curl` to broker hosts, ad hoc Python using the SDK's order calls).
+- Add a hook that blocks a commit if `.env` or anything matching a key pattern is staged.
+- Check current Claude Code docs for the permission-rule and hook syntax before writing this file.
+
+## 7. Data contracts
+
+### 7.1 Proposal
+
+The agent writes one JSON file per proposal to `state/proposals/`. Validate with pydantic; reject unknown fields.
+
+```json
+{
+  "id": "P-2026-11-23-001",
+  "created_at": "2026-11-23T09:41:00-05:00",
+  "action": "open",
+  "strategy": "debit_spread",
+  "underlying": "XYZ",
+  "legs": [
+    {"side": "buy",  "type": "call", "strike": 50, "expiry": "2026-12-18", "qty": 1},
+    {"side": "sell", "type": "call", "strike": 55, "expiry": "2026-12-18", "qty": 1}
+  ],
+  "limit_price": 1.85,
+  "thesis": "Plain-language reason for the trade.",
+  "expected": {"direction": "up", "move_pct": 4, "by": "2026-12-04"},
+  "invalidation": "What would prove the thesis wrong.",
+  "exit_plan": {"take_profit": "...", "stop": "...", "time_stop": "2026-12-04"},
+  "confidence": "low | medium | high",
+  "sources": ["kb/companies/XYZ.md", "https://..."],
+  "plain_summary": {"max_loss_usd": 185, "max_gain_usd": 315, "breakeven": 51.85,
+                    "needs": "XYZ above 51.85 by Dec 18"}
+}
+```
+
+`action` is one of `open`, `close`, `roll`, `adjust`. Closing and rolling go through the same pipeline; a close that reduces risk skips the entry limits but never the quote-freshness check.
+
+### 7.2 Lifecycle
+
+`proposed → rejected (with reason)` or `validated → awaiting_approval → approved | expired | declined → submitted → filled | partially_filled | cancelled`
+
+Every transition is appended to `state/orders.jsonl` with a timestamp and the rule or person responsible.
+
+### 7.3 Ledger
+
+- `fills.jsonl`: each fill as the broker reported it, plus `pessimistic_price` (the ask for buys, the bid for sells, at submission time).
+- `equity.jsonl`: one account snapshot per run: equity, cash, high-water mark, drawdown.
+- `trader reconcile` compares ledger positions with broker positions. Any difference sets a halt.
+
+## 8. The agent's run
+
+The `daily-run` skill is the procedure. Each run type starts the same way, and what it's allowed to do depends on the clock, not on when it was scheduled. Scheduled runs can start late, and desktop catch-up runs can fire hours after their slot.
+
+1. `trader status`. Reports market open or closed, mode, active halts, account snapshot, open positions, and pending proposals. If the market is closed or a halt is active, the run is research-only.
+2. `trader reconcile`. Stop on any mismatch.
+3. Read `config/charter.md`, `kb/README.md`, `kb/trading/lessons.md`, the last three daily journals, and the trade file for every open position.
+4. **Manage open positions first** using the `manage-position` skill: compare each with its written exit plan and propose `close`, `roll`, or hold with a reason.
+5. **Screen.** `trader screen` applies the liquidity filter and returns candidates. Add names from `kb/watchlist.md` and from today's earnings and news.
+6. **Research** up to `max_deep_dives_per_run` candidates with the `evaluate-candidate` skill: recent news, filings, estimates and guidance, price action, implied volatility, the option chain. Use subagents for parallel per-company research. Update `kb/companies/<TICKER>.md` whether or not a trade results.
+7. **Propose** zero or more trades. Run `trader propose <file>` for each; read the engine's verdict.
+8. **Execute or wait.** If approval is not required, `trader execute` submits validated proposals. If it is, send the approval request and stop.
+9. **Write up.** Daily journal, trade files, knowledge-base updates, then the report through `trader notify`.
+10. Commit and push. A run that doesn't push has not finished.
+
+Run profiles:
+
+| Profile | Runs | Use |
+|---|---|---|
+| `daily_single` | One run about 30 to 60 minutes after the open | Starting point |
+| `open_mid_close` | After the open, midday position check, before the close | If single runs prove too slow to manage exits |
+
+Between runs, exits are protected by resting orders at the broker where the broker supports them. Check which option order types Alpaca and Schwab accept. If stop-type orders aren't available for options, build a small non-LLM monitor script (plain cron) that enforces the written stop for each open trade and can only reduce risk.
+
+## 9. Knowledge base and learning loop
+
+The loop is: thesis written at entry → outcome → review → lesson → changed behavior. The danger is learning from luck, so the rules below are deliberately slow.
+
+- **Trade file** (`journal/trades/`): the proposal's thesis and exit plan at entry, dated updates, then a review at exit.
+- **Post-trade review** grades two things separately: was the *process* sound (thesis, sizing, exit followed), and what was the *outcome*. A good process with a bad outcome is not a mistake. A bad process with a good outcome is.
+- **`kb/trading/hypotheses.md`**: ideas with a count of supporting and contradicting trades.
+- **`kb/trading/lessons.md`**: a hypothesis moves here only with at least five supporting trades and no strong contradicting evidence, or when the owner says so. Each lesson cites its trades.
+- **Weekly review** (`weekly-review` skill): scorecard, thesis accuracy (direction, size, timing), lessons added or retired, stale company notes pruned, and a short "changes I'd suggest to the charter or limits" section for the owner.
+- **Company notes** have a fixed shape: what the company does, what moves the stock, upcoming dates, option liquidity, history of our trades in it, open questions. Each fact carries a date and source.
+- **Glossary** (`kb/trading/glossary.md`): every term used in a report is defined here in one or two plain sentences.
+
+Scorecard metrics, always shown on both broker fills and pessimistic fills: number of closed trades, win rate, average win and loss, expectancy per trade, total P&L, max drawdown, progress against the aspirational target, and the same period's result for simply holding SPY.
+
+## 10. Notifications and approvals
+
+**Notifications** are one-way and pluggable. Every enabled channel gets the same rendered message. Switching channels means editing `notify.channels`, or running `trader notify --channels email,slack`.
+
+| Channel | How | Needs |
+|---|---|---|
+| `claude_session` | The run's final message is the report. Local runs connected through Remote Control can push to the owner's phone; cloud runs show up as sessions in the Claude mobile app | Claude mobile app signed in |
+| `email` | SMTP | Host, user, app password in `.env` |
+| `slack` | Incoming webhook | Webhook URL in `.env` |
+| `discord` | Webhook | Webhook URL in `.env` |
+
+**Approvals** have one canonical record, `state/approvals/<proposal-id>.json`, and two modes:
+
+- `session`: the owner replies in the Claude session (phone or desktop), for example "approve P-2026-11-23-001, decline 002", and the agent runs `trader approve` or `trader decline`. The owner can also run those commands in a terminal. Convenient, but the agent is the one recording the approval, so it relies on the audit log and on every execution being reported.
+- `github_pr`: proposals arrive as a pull request; merging is the approval; the executor only reads the main branch. Slower, but the agent cannot approve its own trade.
+
+Build both. Tell the owner plainly which one is active. Email, Slack, and Discord carry the request and a link; they don't accept approvals. Approve-by-button in Slack or Discord needs an always-on bot and is an optional later addition.
+
+At execution time the executor re-checks the quote. If the price has moved beyond the proposal's limit or the proposal has expired, it does not chase; it marks the proposal expired and reports it.
+
+## 11. Build phases
+
+Tick these off in this file as they're completed. Don't start a phase until the previous one meets its acceptance criteria.
+
+### Phase 0: Accounts (owner, can start today)
+
+- [ ] Private GitHub repo created; this file and `CLAUDE.md` committed.
+- [ ] Alpaca account opened; paper API keys generated. Set the paper account's starting balance to $10,000 if the dashboard offers that. If it doesn't, tell Claude Code, so the risk engine treats only $10,000 of the paper balance as usable equity.
+- [ ] Schwab: options trading approval applied for, and a Trader API (Individual) app registered on the developer portal. Both involve review time, so start now even though they're not needed until Phase 9.
+- [ ] Email, Slack, or Discord credentials gathered for whichever channels will be used.
+
+### Phase 1: Foundations
+
+- [ ] Scaffold the repo layout, `pyproject.toml`, lint, tests, `.env.example`, `.gitignore`.
+- [ ] Config files from section 6, loaded and validated at startup.
+- [ ] `models.py` schemas.
+- [ ] `.claude/settings.json` guards from section 6.4.
+- [ ] `README.md` with setup steps the owner can follow.
+
+*Done when:* `uv run pytest` passes, `trader --help` works, a bad config value fails loudly.
+
+### Phase 2: Read path
+
+- [ ] Broker interface in `brokers/base.py`; Alpaca adapter for account, positions, clock, quotes, option chains.
+- [ ] Data modules: news, earnings calendar, fundamentals and estimates. Compare providers on current price and coverage, recommend one to the owner, and list the monthly cost before subscribing to anything.
+- [ ] `trader status`, `trader quote`, `trader chain`, `trader screen` with the liquidity filter.
+
+*Done when:* the owner can run each command against the paper account and read the output.
+
+### Phase 3: Risk engine, executor, ledger
+
+- [ ] One function per rule in `risk/rules.py`, each with tests for pass, fail, and edge cases.
+- [ ] Max loss computed from legs for every allowed strategy; anything it can't classify is rejected.
+- [ ] `trader propose`, `trader execute`, `trader approve`, `trader decline`, `trader reconcile`, `trader halt`, `trader resume` (resume is owner-only).
+- [ ] Ledger with pessimistic fills; drawdown and loss halts.
+- [ ] Assignment, exercise, and expiration handling. Alpaca doesn't push assignment events over its websocket, so poll for them.
+
+*Done when:* tests cover every limit in `risk_limits.yaml`; a hand-written proposal goes through to a paper fill and shows up in the ledger; a deliberately bad proposal for each rule is rejected with a clear reason; forcing a ledger mismatch triggers a halt.
+
+### Phase 4: Knowledge base bootstrap
+
+Research only, so this can run as parallel cloud sessions while Phase 3 is built locally.
+
+- [ ] `kb/trading/glossary.md` and a beginner's primer on how options work.
+- [ ] One playbook per allowed strategy in `kb/trading/strategies/`: what it is, when it fits, max loss and gain, how it goes wrong, how to exit.
+- [ ] `kb/README.md` conventions; empty `lessons.md` and `hypotheses.md` with their rules.
+- [ ] Initial watchlist with a company note for each name.
+
+*Done when:* the owner has read the primer and playbooks and they make sense to someone new to options.
+
+### Phase 5: The run loop
+
+- [ ] The five skills in `.claude/skills/`.
+- [ ] Daily report and trade-file templates.
+- [ ] Notification channels and both approval modes.
+
+*Done when:* a manual run during market hours produces a journal entry, updated company notes, at least one validated or rejected proposal, a report on every enabled channel, and a pushed commit.
+
+### Phase 6: Manual paper trading (about two weeks)
+
+- [ ] The owner starts each run and watches. Fix what breaks. Tune run size to fit usage limits.
+- [ ] Switch Alpaca market data to the real-time options feed at the start of this phase, so quotes and fills are as realistic as paper allows.
+
+*Done when:* five consecutive runs finish without manual fixes.
+
+### Phase 7: Scheduled paper trading
+
+- [ ] Set up the run as both a cloud scheduled task and a desktop scheduled task; the owner picks one to enable.
+- [ ] Cloud: custom network allowlist for the broker and data hosts, keys stored as network secrets, prompt tells the run to push to the main branch.
+- [ ] Desktop: permission mode set so runs don't stall on prompts; the "which actions does the clock allow" check from section 8 verified against a late catch-up run.
+- [ ] Exit protection between runs (resting orders or the monitor script).
+
+*Done when:* ten consecutive scheduled runs complete, and a simulated failure (bad key, market holiday) fails closed and notifies.
+
+### Phase 8: Learning and evaluation
+
+- [ ] Post-trade and weekly reviews running; scorecard committed weekly.
+- [ ] Owner reads `lessons.md` weekly and can veto entries.
+
+### Gate A: paper → live with $500 to $1,000
+
+Starting criteria for the owner to edit. All must hold:
+
+- At least 6 weeks of scheduled paper runs and at least 40 closed trades.
+- No risk-rule bypass, ledger mismatch, or executor bug in the last 3 weeks.
+- The 10% drawdown halt was never hit.
+- Positive expectancy on the **pessimistic** ledger.
+- The owner can explain, in their own words, each strategy the agent used.
+
+Forty trades is still a small sample. This gate mainly shows the system behaves; it does not prove the strategy has an edge.
+
+### Phase 9: Schwab and live preparation
+
+- [ ] Schwab adapter behind the same interface; `scripts/schwab_auth.py` for the login flow.
+- [ ] Token handling: refresh the access token automatically; warn the owner two days before the 7-day refresh token expires; fail closed if it lapses.
+- [ ] **Move the executor out of the agent's session.** A separate process holds the Schwab credentials, reads approved proposals from the repo, validates, and submits. The agent's environment has no live trading credentials.
+- [ ] Run in `shadow` mode against Schwab for at least a week: real quotes, orders built but not sent. Compare with what Alpaca paper would have done.
+- [ ] `live_tiny` profile active, `approval.required: true`.
+
+### Gate B: $500 to $1,000 → $10,000 (still approving each trade)
+
+- At least 4 weeks and 15 live trades; fills in line with the pessimistic ledger's assumptions; no operational incidents; weekly re-login working smoothly.
+
+### Gate C: per-trade approval → automatic within limits
+
+- The owner decides. Suggested evidence: a run of approved trades where the owner changed nothing, plus a clean operational record. After the switch, every execution is still reported the moment it happens, and `trader halt` remains one command away.
+
+## 12. External facts checked on 2026-11-22
+
+Re-verify before depending on any of these.
+
+- **Schwab's API has no paper trading.** It supports live trading only. thinkorswim paperMoney is not reachable through the API.
+- **Schwab tokens:** the access token lasts 30 minutes and the refresh token 7 days, after which a manual browser login is required. Fully unattended live trading on Schwab therefore needs a weekly human step. https://schwab-py.readthedocs.io/
+- **Schwab Trader API, Individual** is for the developer's own self-directed account. https://developer.schwab.com/
+- **Alpaca paper options:** enabled by default in paper, including multi-leg strategies. Live requires an application. https://docs.alpaca.markets/docs/options-trading
+- **Alpaca market data:** the free Basic plan gives an indicative options feed with trades delayed 15 minutes. Algo Trader Plus ($99 per month) gives the real-time OPRA feed. Data access depends on the subscription, not on paper versus live. https://docs.alpaca.markets/docs/about-market-data-api
+- **Alpaca MCP server:** official, defaults to paper, and has a toolset filter that can limit it to read-only data. https://github.com/alpacahq/alpaca-mcp-server
+- **Paper fills are simulated** at Alpaca and can differ from live in price, liquidity, and timing.
+- **Day-trading rule:** FINRA removed the pattern day trader designation and its $25,000 minimum effective June 4, 2026, replacing them with intraday margin standards. Brokers have until October 20, 2027 to phase the change in, so check what Alpaca and Schwab currently enforce. This plan avoids same-day round trips regardless.
+- **Cloud scheduled tasks:** available on Pro, Max, Team, and Enterprise. Minimum interval one hour. Each run is a fresh clone, pushes to a `claude/` branch unless the prompt says otherwise, and uses the environment's network allowlist. Runs scheduled exactly on the hour can start several minutes late. https://code.claude.com/docs/en/routines
+- **Desktop scheduled tasks:** run only while the app is open and the computer is awake. After a missed slot, exactly one catch-up run fires when the computer wakes. https://code.claude.com/docs/en/desktop-scheduled-tasks
+- **Remote Control and cloud sessions** need a claude.ai subscription login; API keys don't work for them.
+
+## 13. Questions to ask the owner before Phase 1
+
+1. Does "3 to 10 days" mean how long a trade is held, or how many days until the option expires? These lead to very different trades, and `entry_dte_range` depends on the answer.
+2. Is the Schwab account a cash or margin account, and which options approval level does it have or will it apply for? Spreads usually need a higher level than buying calls and puts.
+3. Which operating system is the build machine, and will it be the machine that runs desktop scheduled tasks?
+4. Which notification channels should be on from day one?
+5. Review the starting numbers in `risk_limits.yaml`. Which should change?
+6. Review the Gate A criteria. Which should change?
+7. Are there stocks or sectors the agent must never trade, for example the owner's employer?
+
+## 14. Things the owner should know that code can't fix
+
+- Most retail options traders lose money, and long options can lose their entire premium.
+- $100 a day on $10,000 is about 1% a day. Treat the gap between that and what the agent achieves as information, not as a reason to raise risk.
+- Frequent short-term trading has tax consequences. Ask a tax professional before going live.
+- Nothing in this repo is financial advice. The agent's research can be wrong, and its paper results will look better than live results.
