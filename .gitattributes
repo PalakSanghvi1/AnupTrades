@@ -1,0 +1,5 @@
+# Store and check out text files with LF endings, so runs on Windows and on
+# Linux cloud machines don't fight over line endings in journals and state.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
