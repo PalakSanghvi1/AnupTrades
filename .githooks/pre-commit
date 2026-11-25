@@ -1,0 +1,9 @@
+#!/bin/sh
+# Block commits that contain keys. Turn on with: git config core.hooksPath .githooks
+for py in python3 python; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "" >/dev/null 2>&1; then
+    exec "$py" -B scripts/check_secrets.py
+  fi
+done
+echo "COMMIT BLOCKED: the secret check needs Python and couldn't find it" >&2
+exit 1
