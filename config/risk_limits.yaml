@@ -1,0 +1,62 @@
+# Hard limits. OWNER-EDITED ONLY.
+#
+# The risk engine reads the active profile and rejects anything outside it.
+# You can make a limit stricter here. Making one looser than the ceiling in
+# src/trader/risk/ceilings.py is rejected when the program starts.
+
+profiles:
+  paper_10k:                       # also used for the $10k live stage
+    account:
+      max_drawdown_halt_pct: 10    # from equity high-water mark; halts until owner resets
+      daily_loss_halt_pct: 3       # no new entries for the rest of the day
+      weekly_loss_halt_pct: 6      # no new entries for the rest of the week
+    per_trade:
+      max_loss_pct: 2              # max defined loss per trade ($200 on $10k)
+    portfolio:
+      max_open_positions: 5
+      max_total_risk_pct: 20       # sum of max losses across open option positions
+      max_per_ticker_exposure_pct: 30   # premium at risk + collateral + stock value
+      max_new_entries_per_day: 3
+    strategies_allowed:
+      - long_call
+      - long_put
+      - debit_spread
+      - credit_spread
+      - iron_condor
+      # Off for now, owner's decision 2026-11-25: cash_secured_put, covered_call,
+      # stock_from_assignment, stock_repair. Their worst case (stock goes to zero) can't
+      # fit max_loss_pct. Before turning any back on, the owner decides how to size them.
+    strategies_forbidden:
+      - naked_call
+      - uncovered_put
+      - short_stock
+      - any_position_with_undefined_max_loss
+      - borrowing_on_margin
+    orders:
+      option_order_types: [limit]  # no market orders on options
+      max_quote_age_seconds: 60
+    liquidity:
+      min_open_interest: 500
+      min_option_volume: 100
+      max_spread_pct_of_mid: 10
+      min_underlying_avg_volume: 1000000
+    timing:
+      same_day_round_trips: false
+      hold_through_earnings: false      # unless the proposal is tagged as an earnings trade
+      close_before_expiry_days: 1       # never carry any option into expiration unattended:
+                                        # long or short, including the short legs of spreads
+      entry_dte_range: [21, 45]         # calendar days to expiry at entry
+
+  live_tiny:                       # $500 to $1,000; purpose is testing execution, not returns
+    # Anything not set here comes from paper_10k. A dollar limit replaces the
+    # percent limit of the same name.
+    inherits: paper_10k
+    account:
+      max_drawdown_halt_usd: 150
+      daily_loss_halt_usd: 75
+    per_trade:
+      max_loss_usd: 100
+    portfolio:
+      max_open_positions: 2
+      max_new_entries_per_day: 1
+    strategies_allowed: [long_call, long_put, debit_spread]

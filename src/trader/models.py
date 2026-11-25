@@ -1,0 +1,198 @@
+"""The shapes of the data that moves between the agent, the executor and the ledger.
+
+These check that data is well formed. Whether a trade is allowed is the risk engine's job.
+"""
+
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+
+class _Model(BaseModel):
+    """Unknown fields are rejected, and nothing can be changed after it's checked."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
+
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Ticker = Annotated[str, Field(pattern=r"^[A-Z]{1,5}(\.[A-Z])?$")]
+ProposalId = Annotated[str, Field(pattern=r"^P-\d{4}-\d{2}-\d{2}-\d{3}$")]
+Price = Annotated[Decimal, Field(gt=0)]
+Money = Decimal
+Qty = Annotated[int, Field(gt=0)]
+
+
+class Strategy(StrEnum):
+    LONG_CALL = "long_call"
+    LONG_PUT = "long_put"
+    DEBIT_SPREAD = "debit_spread"
+    CREDIT_SPREAD = "credit_spread"
+    IRON_CONDOR = "iron_condor"
+    CASH_SECURED_PUT = "cash_secured_put"
+    COVERED_CALL = "covered_call"
+    STOCK_FROM_ASSIGNMENT = "stock_from_assignment"
+    STOCK_REPAIR = "stock_repair"
+
+
+class Action(StrEnum):
+    OPEN = "open"
+    CLOSE = "close"
+    ROLL = "roll"
+    ADJUST = "adjust"
+
+
+class State(StrEnum):
+    PROPOSED = "proposed"
+    REJECTED = "rejected"
+    VALIDATED = "validated"
+    AWAITING_APPROVAL = "awaiting_approval"
+    APPROVED = "approved"
+    EXPIRED = "expired"
+    DECLINED = "declined"
+    SUBMITTED = "submitted"
+    FILLED = "filled"
+    PARTIALLY_FILLED = "partially_filled"
+    CANCELLED = "cancelled"
+
+
+# Which state can follow which. Anything not listed here can't happen.
+# APPROVED can expire because the executor re-checks the price before it submits.
+NEXT_STATES: dict[State, frozenset[State]] = {
+    State.PROPOSED: frozenset({State.REJECTED, State.VALIDATED}),
+    State.VALIDATED: frozenset({State.AWAITING_APPROVAL, State.APPROVED, State.EXPIRED}),
+    State.AWAITING_APPROVAL: frozenset({State.APPROVED, State.EXPIRED, State.DECLINED}),
+    State.APPROVED: frozenset({State.SUBMITTED, State.EXPIRED, State.REJECTED}),
+    State.SUBMITTED: frozenset(
+        {State.FILLED, State.PARTIALLY_FILLED, State.CANCELLED, State.REJECTED}
+    ),
+    State.PARTIALLY_FILLED: frozenset({State.FILLED, State.CANCELLED}),
+    State.REJECTED: frozenset(),
+    State.EXPIRED: frozenset(),
+    State.DECLINED: frozenset(),
+    State.FILLED: frozenset(),
+    State.CANCELLED: frozenset(),
+}
+
+
+class Leg(_Model):
+    side: Literal["buy", "sell"]
+    type: Literal["call", "put"]
+    strike: Price
+    expiry: date
+    qty: Qty
+
+
+class Expected(_Model):
+    direction: Literal["up", "down", "sideways"]
+    move_pct: Annotated[Decimal, Field(ge=0)]
+    by: date
+
+
+class ExitPlan(_Model):
+    take_profit: Text
+    stop: Text
+    time_stop: date
+
+
+class PlainSummary(_Model):
+    """The agent's own summary for the owner. The risk engine works out its own numbers."""
+
+    max_loss_usd: Annotated[Money, Field(gt=0)]
+    max_gain_usd: Annotated[Money, Field(gt=0)] | None  # None means no fixed maximum
+    breakeven: Price | Annotated[list[Price], Field(min_length=2, max_length=2)]
+    needs: Text
+
+
+class Proposal(_Model):
+    id: ProposalId
+    created_at: AwareDatetime
+    action: Action
+    strategy: Strategy
+    underlying: Ticker
+    legs: Annotated[list[Leg], Field(min_length=1, max_length=4)]
+    limit_price: Price
+    thesis: Text
+    expected: Expected
+    invalidation: Text
+    exit_plan: ExitPlan
+    confidence: Literal["low", "medium", "high"]
+    sources: Annotated[list[Text], Field(min_length=1)]
+    plain_summary: PlainSummary
+
+    @model_validator(mode="after")
+    def _legs_differ(self) -> Self:
+        contracts = [(leg.type, leg.strike, leg.expiry) for leg in self.legs]
+        if len(set(contracts)) != len(contracts):
+            raise ValueError("two legs use the same contract")
+        return self
+
+
+class Order(_Model):
+    """One line in state/orders.jsonl: a proposal reached a new state."""
+
+    proposal_id: ProposalId
+    at: AwareDatetime
+    from_state: State
+    to_state: State
+    by: Text  # the rule or person responsible
+    reason: str = ""
+    broker_order_id: str | None = None
+
+    @model_validator(mode="after")
+    def _allowed_step(self) -> Self:
+        if self.to_state not in NEXT_STATES[self.from_state]:
+            raise ValueError(f"{self.from_state} can't become {self.to_state}")
+        if self.to_state is State.REJECTED and not self.reason.strip():
+            raise ValueError("a rejection needs a reason")
+        return self
+
+
+class Fill(_Model):
+    """One line in state/fills.jsonl, as the broker reported it, plus a pessimistic price."""
+
+    proposal_id: ProposalId
+    broker_order_id: Text
+    at: AwareDatetime
+    symbol: Text
+    side: Literal["buy", "sell"]
+    qty: Qty
+    price: Annotated[Decimal, Field(ge=0)]
+    # The ask for buys, the bid for sells, when the order was submitted.
+    pessimistic_price: Annotated[Decimal, Field(ge=0)]
+
+
+class Position(_Model):
+    symbol: Text
+    underlying: Ticker
+    asset: Literal["option", "stock"]
+    qty: int  # negative means short
+    avg_price: Annotated[Decimal, Field(ge=0)]
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if self.qty == 0:
+            raise ValueError("a position can't have a quantity of zero")
+        return self
+
+
+class AccountSnapshot(_Model):
+    """One line in state/equity.jsonl."""
+
+    at: AwareDatetime
+    equity: Annotated[Money, Field(ge=0)]
+    cash: Money
+    high_water_mark: Annotated[Money, Field(gt=0)]
+
+    @model_validator(mode="after")
+    def _mark_is_the_high(self) -> Self:
+        if self.equity > self.high_water_mark:
+            raise ValueError("equity can't be above the high-water mark")
+        return self
+
+    @property
+    def drawdown_pct(self) -> Decimal:
+        """How far equity is below its highest point, in percent."""
+        return (self.high_water_mark - self.equity) / self.high_water_mark * 100

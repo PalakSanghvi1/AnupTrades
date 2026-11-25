@@ -1,0 +1,17 @@
+mode: paper                 # paper | shadow | live     (owner changes this, nobody else)
+broker: alpaca              # alpaca | schwab           (owner changes this, nobody else)
+risk_profile: paper_10k
+
+approval:                   # (owner changes this, nobody else)
+  required: false           # paper: false.  live: true until the owner changes it
+  mode: session             # session | github_pr
+  proposal_ttl_minutes: 60  # unapproved proposals expire
+
+notify:
+  channels: [slack]               # any of: claude_session, email, slack, discord
+  on: [daily_report, proposal_needs_approval, order_filled, halt, error]
+
+run:
+  timezone: America/New_York
+  max_deep_dives_per_run: 6       # keeps each run inside usage limits
+  profile: daily_single           # daily_single | open_mid_close
