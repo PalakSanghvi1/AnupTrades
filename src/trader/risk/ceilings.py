@@ -18,7 +18,7 @@ AT_MOST: Mapping[str, float] = MappingProxyType(
         "account.daily_loss_halt_usd": 75,
         "account.weekly_loss_halt_pct": 6,
         "account.weekly_loss_halt_usd": 150,
-        "per_trade.max_loss_pct": 2,
+        "per_trade.max_loss_pct": 4,  # raised from 2 by the owner, 2026-11-25
         "per_trade.max_loss_usd": 100,
         "portfolio.max_open_positions": 5,
         "portfolio.max_total_risk_pct": 20,

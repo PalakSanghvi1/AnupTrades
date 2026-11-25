@@ -81,7 +81,7 @@ def test_live_tiny_takes_dollar_limits_and_keeps_every_other_limit():
         ("max_drawdown_halt_pct: 10", "max_drawdown_halt_pct: 11"),
         ("daily_loss_halt_pct: 3", "daily_loss_halt_pct: 4"),
         ("weekly_loss_halt_pct: 6", "weekly_loss_halt_pct: 7"),
-        ("max_loss_pct: 2", "max_loss_pct: 2.5"),
+        ("max_loss_pct: 4", "max_loss_pct: 4.5"),
         ("max_open_positions: 5", "max_open_positions: 6"),
         ("max_total_risk_pct: 20", "max_total_risk_pct: 21"),
         ("max_per_ticker_exposure_pct: 30", "max_per_ticker_exposure_pct: 31"),
@@ -108,13 +108,13 @@ def test_every_limit_with_a_ceiling_is_checked_when_loading():
 
 
 def test_tightening_a_limit_is_fine(root):
-    edit(root, "risk_limits.yaml", "max_loss_pct: 2", "max_loss_pct: 1")
+    edit(root, "risk_limits.yaml", "max_loss_pct: 4", "max_loss_pct: 1")
     assert load_config(root).risk.per_trade.max_loss_pct == 1
 
 
 @pytest.mark.parametrize("bad", ["0", "-2", ".nan", ".inf", '"2"', "null", "true", "", "101"])
 def test_a_nonsense_number_fails(root, bad):
-    edit(root, "risk_limits.yaml", "max_loss_pct: 2", f"max_loss_pct: {bad}")
+    edit(root, "risk_limits.yaml", "max_loss_pct: 4", f"max_loss_pct: {bad}")
     fails(root, "risk_limits.yaml", "max_loss")
 
 
@@ -122,7 +122,7 @@ def test_a_nonsense_number_fails(root, bad):
     "line",
     [
         "      max_drawdown_halt_pct: 10",
-        "      max_loss_pct: 2",
+        "      max_loss_pct: 4",
         "      max_total_risk_pct: 20",
         "      max_quote_age_seconds: 60",
         "      min_open_interest: 500",
@@ -141,7 +141,7 @@ def test_a_missing_limit_fails(root, line):
 
 
 def test_setting_a_limit_in_both_units_fails(root):
-    edit(root, "risk_limits.yaml", "max_loss_pct: 2", "max_loss_usd: 50\n      max_loss_pct: 2")
+    edit(root, "risk_limits.yaml", "max_loss_pct: 4", "max_loss_usd: 50\n      max_loss_pct: 4")
     fails(root, "exactly one of max_loss_pct or max_loss_usd")
 
 
@@ -151,7 +151,7 @@ def test_a_misspelled_key_fails(root):
 
 
 def test_a_repeated_key_fails(root):
-    edit(root, "risk_limits.yaml", "max_loss_pct: 2", "max_loss_pct: 1\n      max_loss_pct: 2")
+    edit(root, "risk_limits.yaml", "max_loss_pct: 4", "max_loss_pct: 1\n      max_loss_pct: 4")
     fails(root, "risk_limits.yaml", "appears twice")
 
 

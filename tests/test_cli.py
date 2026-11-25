@@ -108,7 +108,7 @@ def test_check_config_reports_the_active_profile(capsys):
     assert cli.main(["check-config"]) == cli.EXIT_OK
     out = capsys.readouterr().out
     assert "paper on alpaca" in out
-    assert "2.0%" in out or "2%" in out
+    assert "4.0%" in out or "4%" in out
     assert "21 to 45" in out
 
 

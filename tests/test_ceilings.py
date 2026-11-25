@@ -55,6 +55,6 @@ def test_the_plans_limits_are_exactly_the_ceilings():
     assert ceilings.AT_MOST["account.max_drawdown_halt_pct"] == 10
     assert ceilings.AT_MOST["account.daily_loss_halt_pct"] == 3
     assert ceilings.AT_MOST["account.weekly_loss_halt_pct"] == 6
-    assert ceilings.AT_MOST["per_trade.max_loss_pct"] == 2
+    assert ceilings.AT_MOST["per_trade.max_loss_pct"] == 4
     assert ceilings.AT_MOST["per_trade.max_loss_usd"] == 100
     assert ceilings.AT_LEAST["timing.close_before_expiry_days"] == 1

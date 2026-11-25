@@ -172,7 +172,7 @@ profiles:
       daily_loss_halt_pct: 3       # no new entries for the rest of the day
       weekly_loss_halt_pct: 6      # no new entries for the rest of the week
     per_trade:
-      max_loss_pct: 2              # max defined loss per trade ($200 on $10k)
+      max_loss_pct: 4              # max defined loss per trade ($400 on $10k)
     portfolio:
       max_open_positions: 5
       max_total_risk_pct: 20       # sum of max losses across open option positions
@@ -223,7 +223,7 @@ profiles:
 
 Notes for the build:
 
-- Percent limits don't work on a $500 account (2% is $10), which is why `live_tiny` uses dollar caps. Most strategies are not possible at that size. That stage exists to prove the Schwab plumbing.
+- Percent limits don't work on a $500 account (4% is $20), which is why `live_tiny` uses dollar caps. Most strategies are not possible at that size. That stage exists to prove the Schwab plumbing.
 - With a 30% per-ticker cap on $10k, a cash-secured put is only possible on strikes up to about $30. The wheel will be limited to cheaper stocks until the account is larger. Say so in reports instead of loosening the cap.
 - Max loss for a proposal is computed by the risk engine from the legs, never taken from the agent's own number.
 - Holding stock is off, but early assignment on a spread's short leg can still hand the account shares. Phase 3 must define how that position gets closed. Entry limits must not block that close, but the quote-freshness check still applies (section 7.1).
@@ -405,7 +405,7 @@ Carried forward:
 - **Free stock quotes can be badly wrong.** They come from one exchange. TGT showed $162.49 / $181.19 while trading at $171.86. `trader quote` flags any gap over 0.5%. **Phase 3:** never use the middle of an untight stock quote.
 - **Free option quotes are indicative**, so a fresh timestamp doesn't make them exact. Judge paper results with that in mind until the real-time feed in Phase 6.
 - **Phase 3:** `hold_through_earnings` needs earnings dates. If the date is unknown, reject the entry.
-- **The $200 limit leaves few single options.** On 2026-11-25, within 10% of the stock price: 30 liquid options at $2.00 or less for SPY, 3 for TGT, none for AMZN. Spreads can fit, but they don't count toward Gate A.
+- **The limit leaves few single options** (it was $200 when checked; now $400). On 2026-11-25, within 10% of the stock price: 30 liquid options at $2.00 or less for SPY, 3 for TGT, none for AMZN. Spreads can fit, but they don't count toward Gate A. Across 50 tech, health, pharma and energy names, usable single options existed for 5 at $200, 8 at $300 and $400, and 20 at $800; debit spreads for 9, 16, 21 and 23.
 
 ### Phase 3: Risk engine, executor, ledger
 
@@ -527,7 +527,7 @@ Added 2026-11-25:
 2. Cash account when the time comes. Schwab is deferred; paper only for now.
 3. Cloud runs.
 4. Slack.
-5. No number changes for now. Two changes agreed: wheel strategies and holding stock are off in `paper_10k`, and the close-before-expiry rule covers short legs too.
+5. Per-trade limit raised from 2% to 4% ($400 on $10k) on 2026-11-25, with the ceiling in code raised to match. No other number changed. One full loss trips the 3% daily stop, and three reach the 10% halt. Two changes agreed: wheel strategies and holding stock are off in `paper_10k`, and the close-before-expiry rule covers short legs too.
 6. Gate A explained. Agreed: hitting the 10% halt restarts the 6-week and 40-trade counts, and only strategies the live account can trade count toward the 40 trades and the expectancy test. The halt and no-bypass criteria still cover all trading.
 7. No companies that do anything related to animals or food, with three exceptions that are allowed: mixed companies that also sell food, such as Amazon, Walmart and Costco; drug makers that test on animals; and broad index funds such as SPY that hold some food companies. Dedicated grocers, food and drink makers, restaurants, animal-health companies and funds built around food or farming stay excluded. Doubtful cases count as excluded until the owner says otherwise.
 8. Extra question, who is the owner: the person building this repo. The Alpaca account is in their name and the Schwab account will be too.

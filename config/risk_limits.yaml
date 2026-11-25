@@ -11,7 +11,7 @@ profiles:
       daily_loss_halt_pct: 3       # no new entries for the rest of the day
       weekly_loss_halt_pct: 6      # no new entries for the rest of the week
     per_trade:
-      max_loss_pct: 2              # max defined loss per trade ($200 on $10k)
+      max_loss_pct: 4              # max defined loss per trade ($400 on $10k)
     portfolio:
       max_open_positions: 5
       max_total_risk_pct: 20       # sum of max losses across open option positions
