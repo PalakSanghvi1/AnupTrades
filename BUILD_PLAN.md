@@ -123,7 +123,7 @@ The `trader` CLI is the only interface the agent uses for account data, quotes, 
 │   ├── trades/<trade-id>.md      thesis at entry, updates, review at exit
 │   └── reviews/YYYY-Www.md
 ├── state/                        proposals/, approvals/, orders.jsonl, fills.jsonl,
-│                                 equity.jsonl, halt.json
+│                                 equity.jsonl, events.jsonl, halt.json, halts.jsonl
 ├── scripts/                      schwab_auth.py, run wrappers
 └── tests/
 ```
@@ -288,7 +288,7 @@ The agent writes one JSON file per proposal to `state/proposals/`. Validate with
 }
 ```
 
-`action` is one of `open`, `close`, `roll`, `adjust`. Closing and rolling go through the same pipeline; a close that reduces risk skips the entry limits but never the quote-freshness check.
+`action` is one of `open`, `close`, `roll`, `adjust`. All but `open` also need `closes`, the id of the trade they act on. Closing and rolling go through the same pipeline; a close that reduces risk skips the entry limits but never the quote-freshness check.
 
 ### 7.2 Lifecycle
 
@@ -405,18 +405,32 @@ Carried forward:
 - **Free option quotes are indicative**, so a fresh timestamp doesn't make them exact. Judge paper results with that in mind until the real-time feed in Phase 6.
 - **Phase 3:** `hold_through_earnings` needs earnings dates. If the date is unknown, reject the entry.
 - **The limit leaves few single options** (it was $200 when checked; now $400). On 2026-11-25, within 10% of the stock price: 30 liquid options at $2.00 or less for SPY, 3 for TGT, none for AMZN. Spreads can fit, but they don't count toward Gate A. Across 50 tech, health, pharma and energy names, usable single options existed for 5 at $200, 8 at $300 and $400, and 20 at $800; debit spreads for 9, 16, 21 and 23.
-- **Earnings dates are estimates.** Two were on market holidays (NFLX on 2027-01-18 and OXY on 2027-02-15), and the before/after-market times look unreliable. **Phase 3:** keep a margin of days around the date, and reject a date that isn't a trading day. Don't rely on the time of day.
+- **Earnings dates are estimates.** Two were on market holidays (NFLX on 2027-01-18 and OXY on 2027-02-15), and the before/after-market times look unreliable. Phase 3 keeps 5 days clear of the date, or 14 if it isn't a trading day, and ignores the time of day.
 - **Earnings can land inside the window.** AVGO, ADBE, ORCL, CRM and MU report on 2026-12-02 to 2026-12-17, before the options that expire 21 to 45 days out. The rule is not to hold through them.
 
 ### Phase 3: Risk engine, executor, ledger
 
-- [ ] One function per rule in `risk/rules.py`, each with tests for pass, fail, and edge cases.
-- [ ] Max loss computed from legs for every allowed strategy; anything it can't classify is rejected.
-- [ ] `trader propose`, `trader execute`, `trader approve`, `trader decline`, `trader reconcile`, `trader halt`, `trader resume` (resume is owner-only).
-- [ ] Ledger with pessimistic fills; drawdown and loss halts.
+- [x] One function per rule in `risk/rules.py`, each with tests for pass, fail, and edge cases.
+- [x] Max loss computed from legs for every allowed strategy; anything it can't classify is rejected.
+- [x] `trader propose`, `trader execute`, `trader approve`, `trader decline`, `trader reconcile`, `trader halt`, `trader resume` (resume is owner-only).
+- [x] Ledger with pessimistic fills; drawdown and loss halts.
 - [ ] Assignment, exercise, and expiration handling. Alpaca doesn't push assignment events over its websocket, so poll for them.
 
 *Done when:* tests cover every limit in `risk_limits.yaml`; a hand-written proposal goes through to a paper fill and shows up in the ledger; a deliberately bad proposal for each rule is rejected with a clear reason; forcing a ledger mismatch triggers a halt.
+
+Status 2026-11-25: built, with 1,009 tests. A deliberately bad proposal for every rule is rejected, and a forced mismatch halts (both in tests). A real NVDA option was checked live and failed only the market-closed and old-quote rules. **Still to do before this phase is done:** the owner sends the first paper order during market hours, and closing stock after an assignment.
+
+How it behaves:
+
+- **Halts stop closes too.** A halt means no trading of any kind until the owner resumes. The daily and weekly loss stops block new trades only.
+- **Same-day closes are refused**, because `same_day_round_trips` is false. That includes cutting a loss on the day a trade is opened.
+- **Rolls and adjustments aren't built.** Close the trade, then open a new one.
+- **Assignment or exercise** is recorded from Alpaca's activity feed and halts trading. Closing the resulting stock isn't built; until it is, the owner closes it at Alpaca.
+- **Extra rules added:** the agent's stated maximum loss must match the real one within $1; a limit price can't be more than 10% away from the market on the costly side; new trades keep 5 days clear of an earnings estimate, or 14 if the date isn't a trading day.
+- **Orders are written down before they're sent**, and carry the proposal id. An order whose fate isn't known halts trading and is never sent again.
+- A proposal that closes a trade names it in a new field, `closes`.
+
+Not yet confirmed with a real order: the fills Alpaca reports for each leg of a spread, and the sign of the quantity on assignment activity. Alpaca's order page says a positive multi-leg price is a debit and a negative one is a credit.
 
 ### Phase 4: Knowledge base bootstrap
 

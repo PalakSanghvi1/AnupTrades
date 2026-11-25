@@ -56,6 +56,13 @@ a live trade.
 | `uv run trader screen` | Which stocks on your list pass your rules today (takes about a minute) |
 | `uv run trader screen --sector energy` | The same for one sector |
 | `uv run trader news AMZN` | Recent headlines |
+| `uv run trader proposals` | Proposals in progress (`--all` for finished ones too) |
+| `uv run trader propose ID` | Checks a proposal against every rule. Sends nothing |
+| `uv run trader approve ID` / `decline ID` | Your decision, when approval is switched on |
+| `uv run trader execute` | Sends every proposal that's ready, to the paper account |
+| `uv run trader reconcile` | Compares our records with Alpaca's. Any difference halts trading |
+| `uv run trader halt REASON` | **Stops everything** and cancels waiting orders. Open positions stay |
+| `uv run trader resume` | Clears a halt. Only works from your own terminal, not for Claude |
 | `uv run pytest` | Runs the tests |
 | `uv run ruff check .` | Checks the code style |
 
@@ -81,6 +88,7 @@ typo can't remove a limit. Ask Claude in a build session to change both.
 - The git hook in step 3 blocks commits that contain anything that looks like a key.
 - A Claude Code hook (`.claude/hooks/guard.py`) blocks direct broker calls, reading `.env`, and
   skipping the commit check. It asks you before Claude changes the charter or the risk limits.
+- Claude can't clear a halt, and can't edit the trading records in `state/` directly.
 - Cloud sessions count as trading runs. They can write research and journals, but not the
   rules or the code. For a cloud build session, set `TRADER_ROLE=builder` in its environment.
 

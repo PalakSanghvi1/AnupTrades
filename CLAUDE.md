@@ -48,4 +48,5 @@ uv run trader check-config     # validate config/ and show the active limits
 ```
 
 Read-only, using the paper account: `trader status`, `quote`, `chain`, `screen`, `news`.
-Coming in Phase 3: `trader propose`, `execute`, `approve`, `decline`, `reconcile`, `halt`, `resume`.
+Trading (paper only): `trader propose`, `approve`, `decline`, `execute`, `reconcile`, `proposals`, `halt`.
+Owner only, never run by Claude: `trader resume`.
