@@ -121,12 +121,19 @@ class Proposal(_Model):
     confidence: Literal["low", "medium", "high"]
     sources: Annotated[list[Text], Field(min_length=1)]
     plain_summary: PlainSummary
+    closes: ProposalId | None = None  # the trade a close, roll or adjustment acts on
 
     @model_validator(mode="after")
     def _legs_differ(self) -> Self:
         contracts = [(leg.type, leg.strike, leg.expiry) for leg in self.legs]
         if len(set(contracts)) != len(contracts):
             raise ValueError("two legs use the same contract")
+        return self
+
+    @model_validator(mode="after")
+    def _closes_fits_action(self) -> Self:
+        if (self.closes is None) != (self.action is Action.OPEN):
+            raise ValueError("'closes' names the trade to act on; leave it out when opening")
         return self
 
 

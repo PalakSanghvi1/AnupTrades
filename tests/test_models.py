@@ -141,6 +141,20 @@ def test_bad_legs_are_rejected(field, bad):
         parse(data)
 
 
+@pytest.mark.parametrize("action", ["close", "roll", "adjust"])
+def test_closing_must_name_the_trade(action):
+    with pytest.raises(ValidationError, match="closes"):
+        parse(changed("action", action))
+    data = {**changed("action", action), "closes": "P-2026-11-20-001"}
+    assert parse(data).closes == "P-2026-11-20-001"
+
+
+@pytest.mark.parametrize("bad", ["P-2026-11-20-001", "nonsense"])
+def test_opening_must_not_name_a_trade(bad):
+    with pytest.raises(ValidationError):
+        parse({**GOOD, "closes": bad})
+
+
 def test_a_proposal_cannot_be_changed_after_checking():
     with pytest.raises(ValidationError):
         parse(GOOD).limit_price = Decimal(99)

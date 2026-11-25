@@ -51,6 +51,13 @@ def test_ceilings_cannot_be_changed_at_runtime():
         ceilings.AT_MOST["per_trade.max_loss_pct"] = 100
 
 
+def test_fixed_safety_margins():
+    assert ceilings.MAX_HOLD_TRADING_DAYS == 10
+    assert ceilings.EARNINGS_MARGIN_DAYS == 5
+    assert ceilings.UNRELIABLE_EARNINGS_MARGIN_DAYS == 14
+    assert ceilings.MAX_LIMIT_FROM_MARKET_PCT == 10
+
+
 def test_the_plans_limits_are_exactly_the_ceilings():
     assert ceilings.AT_MOST["account.max_drawdown_halt_pct"] == 10
     assert ceilings.AT_MOST["account.daily_loss_halt_pct"] == 3

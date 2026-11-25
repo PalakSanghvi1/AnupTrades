@@ -53,6 +53,17 @@ ALWAYS_FORBIDDEN: frozenset[str] = frozenset(
 # The only order types allowed for options. Market orders are never allowed.
 OPTION_ORDER_TYPES: frozenset[str] = frozenset({"limit"})
 
+# The owner's longest hold (2026-11-25).
+MAX_HOLD_TRADING_DAYS = 10
+
+# Earnings dates are estimates, so stay this many calendar days clear of them. A date that
+# isn't a trading day is a poor estimate and gets a wider margin.
+EARNINGS_MARGIN_DAYS = 5
+UNRELIABLE_EARNINGS_MARGIN_DAYS = 14
+
+# How far a limit price may be from the market, on the side that gives money away.
+MAX_LIMIT_FROM_MARKET_PCT = 10
+
 # Live trading isn't built. Phase 9 changes this, after Gate A and only with the owner.
 LIVE_TRADING_ENABLED = False
 
