@@ -48,6 +48,10 @@ SKIP_HOOKS = re.compile(
     r"(?i)\bgit\b[^;&|\n]*(?:--no-verify|core\.hookspath)|\bgit\b[^;&|\n]*\bcommit\b[^;&|\n]*\s-n\b"
 )
 HOOK_SETUP = re.compile(r"(?i)^\s*git config(?: --local)? core\.hookspath \.githooks\s*$")
+# Only the owner clears a halt.
+RESUME = re.compile(r"(?i)\btrader(?:\.exe)?[\"']?\s+resume\b")
+# The records are written by the `trader` command only. Proposals are the agent's to write.
+RECORDS = re.compile(r"(?i)(?<![\w.-])state[\\/]+(?!proposals\b)[\w*.]")
 WRITES = re.compile(
     r"(?i)>|\b(?:tee|rm|mv|cp|del|touch|truncate|dd|patch|install|ln|sponge|"
     r"set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|"
@@ -95,6 +99,10 @@ def check_edit(file_path: str, cwd: str, who: str) -> None:
         raise Block("keys go into .env by hand, by the owner")
     if who == "trader" and is_under(rel, TRADER_LOCKED):
         raise Block(f"a trading run can't change {rel}; suggest the change in the report")
+    if is_under(rel, ("state",)) and not is_under(rel, ("state/proposals",)):
+        if who == "trader":
+            raise Block("the records in state/ are written by the `trader` command only")
+        raise Ask(f"{rel} is a trading record. Did the owner ask to change it?")
     if rel in OWNER_FILES:
         raise Ask(f"{rel} belongs to the owner. Did the owner ask for this change?")
 
@@ -110,6 +118,8 @@ def check_shell(command: str, who: str) -> None:
         raise Block("orders and account data go through the `trader` CLI only")
     if RUNS_CODE.search(command) and ORDER_CALL.search(command):
         raise Block("orders go through the `trader` CLI only")
+    if RESUME.search(command):
+        raise Block("only the owner can resume trading, from their own terminal")
     if DOT_ENV.search(command):
         raise Block("shell commands can't touch .env, so a key is never printed")
     if SKIP_HOOKS.search(command) and not HOOK_SETUP.match(command):
@@ -124,6 +134,10 @@ def check_shell(command: str, who: str) -> None:
         locked = [f for f in TRADER_LOCKED if mentions(command, f)]
         if who == "trader" and locked and WRITES.search(command):
             raise Block(f"a trading run can't change {', '.join(locked)}")
+        if RECORDS.search(command):
+            if who == "trader":
+                raise Block("the records in state/ are written by the `trader` command only")
+            raise Ask("this may change the trading records in state/. Did the owner ask for it?")
         owned = [f for f in OWNER_FILES if mentions(command, f)]
         if owned:
             raise Ask(f"this may change {', '.join(owned)}. Did the owner ask for it?")
