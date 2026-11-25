@@ -760,6 +760,16 @@ def test_nothing_is_sent_while_halted(rig):
     assert rig.broker.sent == []
 
 
+def test_a_halted_run_leaves_proposals_untouched(rig):
+    pid = rig.write()
+    rig.ex.propose(pid)
+    rig.halts.set("manual", "stop", by="owner", at=START)
+    result = rig.ex.execute()
+    assert result.halted == "stop"
+    assert result.outcomes == []
+    assert rig.state_of(pid) is State.VALIDATED
+
+
 def test_a_proposal_made_while_halted_is_rejected(rig):
     rig.halts.set("manual", "stop", by="owner", at=START)
     assert "no_halt" in rig.ex.propose(rig.write()).failures

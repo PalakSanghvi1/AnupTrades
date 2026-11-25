@@ -379,6 +379,27 @@ def test_market_orders_are_never_allowed():
     ) == {"order_type"}
 
 
+@pytest.mark.parametrize(
+    ("rule", "field", "equity"),
+    [
+        ("daily_loss", "day_start_equity", "9700"),
+        ("weekly_loss", "week_start_equity", "9400"),
+        ("drawdown", "high_water_mark", "9000"),
+    ],
+)
+def test_a_loss_exactly_at_the_limit_stops_new_trades(rule, field, equity):
+    """Starting from $10,000: $300 today, $600 this week, $1,000 from the high."""
+    level = {
+        "day_start_equity": D(equity),
+        "week_start_equity": D(equity),
+        "high_water_mark": D(equity),
+    }
+    c = context(account={"equity": D(equity)}, **{**level, field: D(10000)})
+    assert failures(proposal(), c) == {rule}
+    above = context(account={"equity": D(equity) + D("0.01")}, **{**level, field: D(10000)})
+    assert failures(proposal(), above) == set()
+
+
 # --- closing ----------------------------------------------------------------------------
 
 

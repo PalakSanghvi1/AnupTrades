@@ -3,25 +3,32 @@
 import argparse
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from importlib.metadata import version
 from zoneinfo import ZoneInfo
 
+from trader import trading_commands
 from trader.brokers.base import Broker, BrokerError
 from trader.config import PROJECT_ROOT, Config, ConfigError, load_config
 from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key
 from trader.data.company import CompanyData, CompanyDataError
 from trader.data.screen import contract_problems, expiry_window, screen, universe_problem
+from trader.execution.executor import ProposalError
+from trader.execution.halts import Halts, NotOwner
+from trader.ledger.lock import LockHeld
+from trader.ledger.store import Ledger, LedgerError
 from trader.models import Account, Clock, Contract, Quote, Trade
 
 EXIT_OK = 0
 EXIT_BAD_CONFIG = 3
 EXIT_BROKER = 4
 EXIT_CREDENTIALS = 5
+EXIT_STATE = 6
+EXIT_REFUSED = 7
 
-HALT_FILE = PROJECT_ROOT / "state" / "halt.json"
+STATE = PROJECT_ROOT / "state"
 NEAR_MONEY_PCT = 10
 # Free-plan stock quotes come from one exchange and can be far apart. Beyond this gap the
 # middle isn't a price.
@@ -78,8 +85,9 @@ def why_not_trade(config: Config, clock: Clock, account: Account) -> list[str]:
     reasons = []
     if not clock.is_open:
         reasons.append("the market is closed")
-    if HALT_FILE.exists():
-        reasons.append("a halt is active (state/halt.json)")
+    halt = Halts(STATE).active()
+    if halt:
+        reasons.append(f"a halt is active: {halt}")
     if not account.can_trade:
         reasons.append("the broker has blocked trading on this account")
     if account.options_level < 2:
@@ -124,7 +132,11 @@ def _status(config: Config, _: argparse.Namespace) -> int:
     for p in positions:
         side = "short" if p.qty < 0 else "long"
         print(f"  {side} {abs(p.qty)} x {p.symbol} at {_usd(p.avg_price)}")
-    print("Proposals, reconciling and loss halts arrive in Phase 3.")
+    ledger = Ledger(STATE)
+    for t in ledger.open_trades():
+        print(f"  {t.id} {t.strategy} {t.underlying}: could still lose {_usd(t.max_loss)}")
+    waiting = [p for p, s in ledger.states().items() if s not in trading_commands.FINISHED]
+    print(f"Proposals in progress: {', '.join(waiting) or 'none'}")
     return EXIT_OK
 
 
@@ -234,6 +246,17 @@ def _news(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _writes(name: str) -> Callable[[Config, argparse.Namespace], int]:
+    """A command from trading_commands, looked up when it runs."""
+
+    def run(config: Config, args: argparse.Namespace) -> int:
+        needs_companies = name in ("propose", "execute")
+        companies = connect_companies() if needs_companies else None
+        return getattr(trading_commands, name)(config, args, STATE, companies)
+
+    return run
+
+
 # --- entry point ------------------------------------------------------------------------
 
 
@@ -274,6 +297,21 @@ def _parser() -> argparse.ArgumentParser:
     sc = add("screen", _screen, "which stocks pass the universe and liquidity rules")
     sc.add_argument("symbols", nargs="*", type=_ticker, metavar="TICKER", help="default: the list")
     sc.add_argument("--sector", help="only this sector (tech, health, pharma or energy)")
+    for name, text in (
+        ("propose", "check a proposal against every rule (sends nothing)"),
+        ("approve", "approve a proposal that is waiting"),
+        ("decline", "decline a proposal that is waiting"),
+    ):
+        add(name, _writes(name), text).add_argument("proposal", metavar="PROPOSAL")
+    add("execute", _writes("execute"), "send every proposal that is ready (paper only)")
+    add("reconcile", _writes("reconcile"), "compare our records with the broker")
+    add("halt", _writes("halt"), "stop everything and cancel waiting orders").add_argument(
+        "reason", nargs="+", metavar="REASON"
+    )
+    back = add("resume", _writes("resume"), "clear a halt (owner only, from your own terminal)")
+    back.add_argument("--reset-high", action="store_true", help="restart the 10%% drawdown count")
+    listing = add("proposals", _writes("proposals"), "list proposals in progress")
+    listing.add_argument("--all", action="store_true", help="include finished ones")
     news = add("news", _news, "recent headlines for one stock")
     news.add_argument("symbol", type=_ticker, metavar="TICKER")
     news.add_argument("--limit", type=_news_limit, default=10, help="1 to 50 (default 10)")
@@ -297,8 +335,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"KEY ERROR: nothing was done.\n{e}", file=sys.stderr)
         return EXIT_CREDENTIALS
     except (BrokerError, CompanyDataError) as e:
-        print(f"BROKER ERROR: no trading action was taken.\n{e}", file=sys.stderr)
+        print(f"BROKER ERROR: no new trading action was taken.\n{e}", file=sys.stderr)
         return EXIT_BROKER
+    except (LedgerError, LockHeld) as e:
+        print(f"RECORD ERROR: no new trading action was taken.\n{e}", file=sys.stderr)
+        return EXIT_STATE
+    except (ProposalError, NotOwner) as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return EXIT_REFUSED
 
 
 if __name__ == "__main__":

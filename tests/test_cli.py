@@ -70,7 +70,7 @@ def broker(monkeypatch, tmp_path):
     fake = FakeBroker()
     monkeypatch.setattr(cli, "connect", lambda config: fake)
     monkeypatch.setattr(cli, "now", lambda: NOW)
-    monkeypatch.setattr(cli, "HALT_FILE", tmp_path / "halt.json")
+    monkeypatch.setattr(cli, "STATE", tmp_path / "state")
     return fake
 
 
@@ -130,7 +130,7 @@ def test_a_bad_config_stops_every_command(command, capsys, monkeypatch):
     ("error", "code", "words"),
     [
         (CredentialsError("no key"), cli.EXIT_CREDENTIALS, "nothing was done"),
-        (BrokerError("down"), cli.EXIT_BROKER, "no trading action was taken"),
+        (BrokerError("down"), cli.EXIT_BROKER, "no new trading action was taken"),
     ],
 )
 @pytest.mark.parametrize(
@@ -187,7 +187,8 @@ def test_status_when_the_account_cannot_trade(broker, capsys, field, value, word
 
 @pytest.mark.parametrize("text", ["{}", "", "not json"])
 def test_any_halt_file_means_halted(broker, capsys, text):
-    cli.HALT_FILE.write_text(text)
+    cli.STATE.mkdir(parents=True)
+    (cli.STATE / "halt.json").write_text(text)
     assert "NOT allowed: a halt is active" in status(capsys)
 
 

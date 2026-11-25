@@ -148,6 +148,62 @@ def test_committing_a_secret_is_blocked_before_git_runs(monkeypatch):
         assert decide("Bash", BUILDER, command=command) == "block"
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "trader resume",
+        "uv run trader resume --reset-high",
+        "CLAUDECODE= uv run trader resume",
+        "env -u CLAUDECODE .venv/Scripts/trader.exe resume",
+        "& 'trader' resume",
+    ],
+)
+def test_no_agent_can_clear_a_halt(command):
+    for tool in ("Bash", "PowerShell"):
+        assert decide(tool, BUILDER, command=command) == "block"
+        assert decide(tool, TRADER, command=command) == "block"
+
+
+RECORD_WRITES = [
+    "rm state/halt.json",
+    "echo x >> state/orders.jsonl",
+    "Remove-Item state\\halt.json",
+    "cp x state/approvals/P-2026-11-30-001.json",
+    "python fix.py state/fills.jsonl",
+    "sed -i s/a/b/ state/equity.jsonl",
+    "rm -rf state/*",
+]
+
+
+@pytest.mark.parametrize("command", RECORD_WRITES)
+def test_the_records_cannot_be_rewritten_from_the_shell(command):
+    assert decide("Bash", TRADER, command=command) == "block"
+    assert decide("Bash", BUILDER, command=command) == "ask"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat state/orders.jsonl",
+        "git add state journal kb",
+        "uv run trader execute",
+        "uv run trader halt something looks wrong",
+        "cp draft.json state/proposals/P-2026-11-30-001.json",
+        "uv run trader propose state/proposals/P-2026-11-30-001.json",
+    ],
+)
+def test_ordinary_use_of_the_records_is_fine(command):
+    assert decide("Bash", TRADER, command=command) == "allow"
+
+
+@pytest.mark.parametrize(
+    "name", ["state/halt.json", "state/orders.jsonl", "state/approvals/P-2026-11-30-001.json"]
+)
+def test_the_records_cannot_be_edited(name):
+    assert decide("Write", TRADER, file_path=str(PROJECT_ROOT / name)) == "block"
+    assert decide("Write", BUILDER, file_path=str(PROJECT_ROOT / name)) == "ask"
+
+
 # --- file edits -------------------------------------------------------------------------
 
 
