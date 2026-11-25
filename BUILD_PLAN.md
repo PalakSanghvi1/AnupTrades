@@ -13,7 +13,7 @@ An agent that researches US stocks every trading day, proposes options trades, p
 
 It trades paper money on Alpaca first. It moves to real money at Schwab only after passing the written gates in section 11.
 
-Not in scope: intraday or high-frequency trading, a backtesting engine, multiple users, or any account other than the owner's own.
+Not in scope: intraday or high-frequency trading, multiple users, or any account other than the owner's own. Backtesting was out of scope until 2026-11-25, when the owner allowed it (Phase 4b).
 
 ## 2. Owner's decisions so far
 
@@ -429,6 +429,26 @@ Research only, so this can run as parallel cloud sessions while Phase 3 is built
 
 *Done when:* the owner has read the primer and playbooks and they make sense to someone new to options.
 
+### Phase 4b: History tests (allowed by the owner 2026-11-25)
+
+Comes after Phases 3 and 4, so it reuses the real risk rules and tests ideas that research wrote down first.
+
+- [ ] A small, read-only backtester: daily steps, past stock and option prices from Alpaca, the same limits as the risk engine. It never touches the broker's order functions.
+- [ ] A test log that records every idea tried, including failures, before its result is known.
+- [ ] Every result shown next to a random control on the same stocks and days, and next to holding SPY.
+
+Rules, so history doesn't fool us:
+
+- **Write the idea down first** in `kb/trading/hypotheses.md`, with what would prove it wrong.
+- **Split the data.** Explore on February 2024 to September 2025. Check once on October 2025 to June 2026. Keep July 2026 onward untouched for the last check.
+- **Charge for costs.** Past bid and ask prices aren't available, so assume a price gap, and repeat the test at double that cost. An idea that only works at the lower cost fails.
+- **Enter at the next day's price**, never at a price the rule needed to see first.
+- **The agent's own judgment** can only be replayed on dates after the training cutoff of the model making the call, using only news and data from before each simulated day.
+- **The 50-stock list was picked in November 2026**, so past results on it look too good. Only the difference from the random control counts.
+- Passing a history test earns a paper trial. It never counts toward Gate A.
+
+*Done when:* a deliberately useless rule shows no edge over the random control, a rule that peeks at the future is caught by a test, and one written-down idea has been run through all three periods.
+
 ### Phase 5: The run loop
 
 - [ ] The five skills in `.claude/skills/`.
@@ -510,6 +530,7 @@ Added 2026-11-25:
 - **Alpaca option orders:** stop and stop-limit are accepted for single-leg options only, not for multi-leg orders. Spreads therefore can't have a resting stop at Alpaca. https://docs.alpaca.markets/docs/options-trading
 - **Alpaca paper balance:** the default is $100,000. The owner was able to set $10,000 in the dashboard, and the account reports options level 3. https://docs.alpaca.markets/docs/paper-trading
 - **Alpaca paper activity delay:** assignment activity shows up in the Activities endpoint the next day, although positions and balances update at once.
+- **Alpaca history, checked with the owner's free paper keys:** daily stock bars from January 2016; daily and one-minute option bars, based on actual trades, from at least 2024-02-01, including expired contracts; past option trades. Not found: past option bid and ask prices. Past open interest and greeks weren't checked.
 - **Schwab spreads:** Schwab's own form says spreads can only be held in a margin account, with Level 2 approval. A cash account could trade long calls and puts, but not spreads. Seen in search results only; confirm with Schwab before Phase 9.
 
 ## 13. Questions to ask the owner before Phase 1
