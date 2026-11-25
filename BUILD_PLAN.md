@@ -20,17 +20,17 @@ Not in scope: intraday or high-frequency trading, a backtesting engine, multiple
 | Topic | Decision |
 |---|---|
 | Paper broker | Alpaca paper account, sized to match the planned live account ($10,000) |
-| Live broker | Schwab (Trader API, Individual) |
+| Live broker | Schwab (Trader API, Individual). Deferred 2026-11-25: paper only for now. Planned as a cash account, which limits strategies (section 12) |
 | Live rollout | Start with $500 to $1,000, then $10,000, then more as trust grows |
-| Strategies | Agent chooses, within capped-loss strategies: long calls and puts, defined-risk spreads, cash-secured puts and covered calls (wheel). Stock may be held from assignment or as a deliberate repair when that limits losses |
-| Trade length | Owner described "calls/puts ranging from 3-10 days". Meaning to be confirmed (section 13, Q1) |
+| Strategies | Agent chooses, within capped-loss strategies: long calls and puts, defined-risk spreads, cash-secured puts and covered calls (wheel). Stock may be held from assignment or as a deliberate repair when that limits losses. **For now (2026-11-25): only long calls, long puts and defined-risk spreads.** The wheel and holding stock are off |
+| Trade length | Hold 3 to 10 trading days, using options that expire 21 to 45 calendar days out at entry (2026-11-25). Three days is a target, not a minimum: a stop or take-profit may exit sooner. The proposal's `time_stop` is at most 10 trading days after entry |
 | Profit goal | About $100 per day on $10k, **aspirational only**. Risk limits always win |
 | Max drawdown | 10% from the account's high: halt and wait for the owner |
-| Universe | Large caps with liquid options, plus anything else that passes a hard liquidity filter |
+| Universe | Large caps with liquid options, plus anything else that passes a hard liquidity filter. **Never** companies that do anything related to animals or food (2026-11-25; the exact scope and exceptions are in section 13, Q7) |
 | Cadence | Undecided. Start with one run per trading day; design for adding more |
 | Live autonomy | Owner approves each trade at first; switch to automatic within limits after a track record |
-| Reports and approvals | Claude mobile app, email, and Slack/Discord all built, switchable in config |
-| Run location | Undecided. Must work both as a cloud scheduled task and on the owner's computer |
+| Reports and approvals | Claude mobile app, email, and Slack/Discord all built, switchable in config. Slack is on from day one (2026-11-25) |
+| Run location | Cloud scheduled tasks (2026-11-25). The CLI still has to run on the owner's Windows PC for building and manual runs |
 | Data budget | Spend what's needed; list the costs |
 | Owner's experience | New to options. Reports and knowledge base must explain terms in plain language |
 
@@ -182,11 +182,9 @@ profiles:
       - debit_spread
       - credit_spread
       - iron_condor
-      - cash_secured_put
-      - covered_call
-      - stock_from_assignment
-      - stock_repair               # needs a written reason; counts toward ticker exposure;
-                                   # adding to a losing position needs owner approval
+      # Off for now, owner's decision 2026-11-25: cash_secured_put, covered_call,
+      # stock_from_assignment, stock_repair. Their worst case (stock goes to zero) can't
+      # fit max_loss_pct. Before turning any back on, the owner decides how to size them.
     strategies_forbidden:
       - naked_call
       - uncovered_put
@@ -204,8 +202,9 @@ profiles:
     timing:
       same_day_round_trips: false
       hold_through_earnings: false      # unless the proposal is tagged as an earnings trade
-      close_before_expiry_days: 1       # never carry a long option into expiration unattended
-      entry_dte_range: null             # set after section 13, Q1
+      close_before_expiry_days: 1       # never carry any option into expiration unattended:
+                                        # long or short, including the short legs of spreads
+      entry_dte_range: [21, 45]         # calendar days to expiry at entry; owner confirmed 2026-11-25
 
   live_tiny:                       # $500 to $1,000; purpose is testing execution, not returns
     account:
@@ -225,6 +224,7 @@ Notes for the build:
 - Percent limits don't work on a $500 account (2% is $10), which is why `live_tiny` uses dollar caps. Most strategies are not possible at that size. That stage exists to prove the Schwab plumbing.
 - With a 30% per-ticker cap on $10k, a cash-secured put is only possible on strikes up to about $30. The wheel will be limited to cheaper stocks until the account is larger. Say so in reports instead of loosening the cap.
 - Max loss for a proposal is computed by the risk engine from the legs, never taken from the agent's own number.
+- Holding stock is off, but early assignment on a spread's short leg can still hand the account shares. Phase 3 must define how that position gets closed. Entry limits must not block that close, but the quote-freshness check still applies (section 7.1).
 
 ### 6.3 `config/settings.yaml`
 
@@ -239,7 +239,7 @@ approval:
   proposal_ttl_minutes: 60  # unapproved proposals expire
 
 notify:
-  channels: [claude_session]      # any of: claude_session, email, slack, discord
+  channels: [slack]               # any of: claude_session, email, slack, discord
   on: [daily_report, proposal_needs_approval, order_filled, halt, error]
 
 run:
@@ -441,10 +441,10 @@ Research only, so this can run as parallel cloud sessions while Phase 3 is built
 
 Starting criteria for the owner to edit. All must hold:
 
-- At least 6 weeks of scheduled paper runs and at least 40 closed trades.
+- At least 6 weeks of scheduled paper runs and at least 40 closed trades. Only trades in strategies the planned live account can trade count (owner's decision, 2026-11-25). Until Schwab confirms what a cash account allows, that means `long_call` and `long_put` only.
 - No risk-rule bypass, ledger mismatch, or executor bug in the last 3 weeks.
-- The 10% drawdown halt was never hit.
-- Positive expectancy on the **pessimistic** ledger.
+- The 10% drawdown halt was not hit during the counted period. If it is hit, the 6-week and 40-trade counts restart from zero once the owner resets the halt (owner's decision, 2026-11-25).
+- Positive expectancy on the **pessimistic** ledger, over every trade in the counted strategies since paper trading began. A restart of the counts does not drop earlier trades from this test. Other strategies are scored separately.
 - The owner can explain, in their own words, each strategy the agent used.
 
 Forty trades is still a small sample. This gate mainly shows the system behaves; it does not prove the strategy has an edge.
@@ -481,6 +481,16 @@ Re-verify before depending on any of these.
 - **Desktop scheduled tasks:** run only while the app is open and the computer is awake. After a missed slot, exactly one catch-up run fires when the computer wakes. https://code.claude.com/docs/en/desktop-scheduled-tasks
 - **Remote Control and cloud sessions** need a claude.ai subscription login; API keys don't work for them.
 
+Added 2026-11-25:
+
+- **Cloud run secrets:** environment variables can be read inside the session. Network secrets are added to requests by a proxy as an HTTP header, so the session never sees the value. Alpaca needs two headers; test that `alpaca-py` works this way in Phase 7. A Slack webhook is a secret URL, not a header, so it would have to be an environment variable. https://code.claude.com/docs/en/cloud-environments
+- **Cloud run overlap:** the docs don't say what happens if two runs overlap. A local lock file can't protect separate clones, so the one-writer rule in section 5 needs a lock that lives in the remote repo.
+- **Cloud run limits:** the minimum interval is still one hour. Runs draw on normal subscription usage. Anthropic's launch blog post gave 5 runs a day on Pro and 15 on Max; the current docs don't repeat those numbers.
+- **Alpaca option orders:** stop and stop-limit are accepted for single-leg options only, not for multi-leg orders. Spreads therefore can't have a resting stop at Alpaca. https://docs.alpaca.markets/docs/options-trading
+- **Alpaca paper balance:** the default is $100,000, and the docs conflict on whether a custom balance can be chosen. Check in the dashboard. https://docs.alpaca.markets/docs/paper-trading
+- **Alpaca paper activity delay:** assignment activity shows up in the Activities endpoint the next day, although positions and balances update at once.
+- **Schwab spreads:** Schwab's own form says spreads can only be held in a margin account, with Level 2 approval. A cash account could trade long calls and puts, but not spreads. Seen in search results only; confirm with Schwab before Phase 9.
+
 ## 13. Questions to ask the owner before Phase 1
 
 1. Does "3 to 10 days" mean how long a trade is held, or how many days until the option expires? These lead to very different trades, and `entry_dte_range` depends on the answer.
@@ -490,6 +500,18 @@ Re-verify before depending on any of these.
 5. Review the starting numbers in `risk_limits.yaml`. Which should change?
 6. Review the Gate A criteria. Which should change?
 7. Are there stocks or sectors the agent must never trade, for example the owner's employer?
+
+### Owner's answers (2026-11-25)
+
+1. Hold 3 to 10 trading days, using options that expire 21 to 45 calendar days out at entry. `entry_dte_range` is [21, 45].
+2. Cash account when the time comes. Schwab is deferred; paper only for now.
+3. Cloud runs.
+4. Slack.
+5. No number changes for now. Two changes agreed: wheel strategies and holding stock are off in `paper_10k`, and the close-before-expiry rule covers short legs too.
+6. Gate A explained. Agreed: hitting the 10% halt restarts the 6-week and 40-trade counts, and only strategies the live account can trade count toward the 40 trades and the expectancy test. The halt and no-bypass criteria still cover all trading.
+7. No companies that do anything related to animals or food, with three exceptions that are allowed: mixed companies that also sell food, such as Amazon, Walmart and Costco; drug makers that test on animals; and broad index funds such as SPY that hold some food companies. Dedicated grocers, food and drink makers, restaurants, animal-health companies and funds built around food or farming stay excluded. Doubtful cases count as excluded until the owner says otherwise.
+8. Extra question, who is the owner: the person building this repo. The Alpaca account is in their name and the Schwab account will be too.
+9. Extra question, Claude plan: Max now, possibly Pro later. Keep runs small enough to fit Pro.
 
 ## 14. Things the owner should know that code can't fix
 

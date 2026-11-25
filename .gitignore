@@ -6,6 +6,8 @@
 *.key
 token*.json
 schwab_token*
+# Scratch notes that may hold pasted keys
+temp*.txt
 
 # Python
 __pycache__/
