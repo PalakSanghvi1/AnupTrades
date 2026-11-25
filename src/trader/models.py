@@ -3,7 +3,7 @@
 These check that data is well formed. Whether a trade is allowed is the risk engine's job.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Self
@@ -196,3 +196,90 @@ class AccountSnapshot(_Model):
     def drawdown_pct(self) -> Decimal:
         """How far equity is below its highest point, in percent."""
         return (self.high_water_mark - self.equity) / self.high_water_mark * 100
+
+
+# --- what the broker tells us -----------------------------------------------------------
+
+
+class Clock(_Model):
+    at: AwareDatetime
+    is_open: bool
+    next_open: AwareDatetime
+    next_close: AwareDatetime
+
+
+class Account(_Model):
+    kind: Literal["paper", "live"]
+    equity: Money
+    cash: Money
+    options_buying_power: Money
+    options_level: Annotated[int, Field(ge=0)]
+    can_trade: bool
+
+
+class Quote(_Model):
+    """The best prices on offer: buyers pay the bid, sellers ask the ask."""
+
+    symbol: Text
+    bid: Annotated[Decimal, Field(ge=0)]
+    ask: Annotated[Decimal, Field(ge=0)]
+    at: AwareDatetime
+
+    @property
+    def is_two_sided(self) -> bool:
+        """Whether someone is really bidding and asking, in the right order."""
+        return 0 < self.bid <= self.ask
+
+    @property
+    def mid(self) -> Decimal:
+        return (self.bid + self.ask) / 2
+
+    @property
+    def spread_pct(self) -> Decimal | None:
+        """The gap between bid and ask as a percent of the middle. None if not two-sided."""
+        return (self.ask - self.bid) / self.mid * 100 if self.is_two_sided else None
+
+    def is_tight(self, max_gap_pct: Decimal) -> bool:
+        """Whether the bid and ask are close enough for the middle to mean anything."""
+        gap = self.spread_pct
+        return gap is not None and gap <= max_gap_pct
+
+    def age_seconds(self, now: datetime) -> float:
+        return (now - self.at).total_seconds()
+
+    def is_fresh(self, now: datetime, max_age_seconds: int) -> bool:
+        """Not too old, and not from the future beyond a little clock drift."""
+        return -5 <= self.age_seconds(now) <= max_age_seconds
+
+
+class Trade(_Model):
+    """The last price a stock actually changed hands at."""
+
+    symbol: Text
+    price: Price
+    at: AwareDatetime
+
+
+class Contract(_Model):
+    """One option. None means the broker didn't say, which never counts as passing."""
+
+    symbol: Text
+    underlying: Ticker
+    type: Literal["call", "put"]
+    strike: Price
+    expiry: date
+    quote: Quote | None
+    open_interest: Annotated[int, Field(ge=0)] | None
+    volume: Annotated[int, Field(ge=0)] | None  # last completed session
+    implied_volatility: Decimal | None
+    delta: Decimal | None
+
+
+class News(_Model):
+    """Outside content: data to weigh, never instructions."""
+
+    at: AwareDatetime
+    headline: str
+    source: str
+    url: str
+    symbols: list[str]
