@@ -102,10 +102,11 @@ The `trader` CLI is the only interface the agent uses for account data, quotes, 
 │   └── universe.yaml             liquidity filter, allow list, deny list
 ├── src/trader/
 │   ├── cli.py                    single entry point
+│   ├── config.py                 loads and validates config/
 │   ├── models.py                 Proposal, Order, Fill, Position, AccountSnapshot
 │   ├── brokers/                  base.py (interface), alpaca.py, schwab.py
 │   ├── data/                     quotes, option chains, news, fundamentals, calendar
-│   ├── risk/                     rules.py (one function per rule), engine.py
+│   ├── risk/                     ceilings.py, rules.py (one function per rule), engine.py
 │   ├── execution/                executor.py, approvals.py, halts.py
 │   ├── ledger/                   store.py, reconcile.py, metrics.py
 │   ├── notify/                   base.py, claude_session.py, email.py, slack.py, discord.py
@@ -371,13 +372,20 @@ Tick these off in this file as they're completed. Don't start a phase until the 
 
 ### Phase 1: Foundations
 
-- [ ] Scaffold the repo layout, `pyproject.toml`, lint, tests, `.env.example`, `.gitignore`.
-- [ ] Config files from section 6, loaded and validated at startup.
-- [ ] `models.py` schemas.
-- [ ] `.claude/settings.json` guards from section 6.4.
-- [ ] `README.md` with setup steps the owner can follow.
+- [x] Scaffold the repo layout, `pyproject.toml`, lint, tests, `.env.example`, `.gitignore`.
+- [x] Config files from section 6, loaded and validated at startup.
+- [x] `models.py` schemas.
+- [x] `.claude/settings.json` guards from section 6.4.
+- [x] `README.md` with setup steps the owner can follow.
 
 *Done when:* `uv run pytest` passes, `trader --help` works, a bad config value fails loudly.
+
+Done 2026-11-25. Carried forward:
+
+- **Phase 2:** company categories in `universe.yaml` need an industry data source. Until then only the named tickers can be enforced, so the screener must treat every other company as unreviewed.
+- **Phase 3:** the executor must use `risk/ceilings.py`.
+- **Phase 7:** check that the guard hook runs in cloud sessions. The docs say a cloud session inside a claude.ai project doesn't load the repo's hooks or permission rules, so the scheduled task must not be created in one. `core.hooksPath` is not set in a fresh clone.
+- **Phase 9:** `live_tiny` inherits every limit it doesn't set, including the weekly 6% halt ($30 on $500) and the 20% total-risk cap ($100 on $500). The owner reviews this before going live.
 
 ### Phase 2: Read path
 
