@@ -436,12 +436,20 @@ Not yet confirmed with a real order: the fills Alpaca reports for each leg of a 
 
 Research only, so this can run as parallel cloud sessions while Phase 3 is built locally.
 
-- [ ] `kb/trading/glossary.md` and a beginner's primer on how options work.
-- [ ] One playbook per allowed strategy in `kb/trading/strategies/`: what it is, when it fits, max loss and gain, how it goes wrong, how to exit.
-- [ ] `kb/README.md` conventions; empty `lessons.md` and `hypotheses.md` with their rules.
-- [ ] Initial watchlist with a company note for each name.
+- [x] `kb/trading/glossary.md` and a beginner's primer on how options work.
+- [x] One playbook per allowed strategy in `kb/trading/strategies/`: what it is, when it fits, max loss and gain, how it goes wrong, how to exit.
+- [x] `kb/README.md` conventions; empty `lessons.md` and `hypotheses.md` with their rules.
+- [x] Initial watchlist with a company note for each name.
 
 *Done when:* the owner has read the primer and playbooks and they make sense to someone new to options.
+
+Status 2026-11-25: written, waiting for the owner to read the [guide](kb/trading/primer.md) and the five playbooks. The watchlist starts with 8 of the 50 stocks. Tests check that playbook numbers match the risk engine, links work, and every company fact has a date.
+
+Found while writing it:
+
+- **Dividends aren't checked by any rule.** A sold call can be assigned just before the ex-dividend date. Credit spreads, iron condors and call debit spreads are affected. A rule needs dividend dates, which we don't collect yet.
+- **The hurdle.** In a model with typical prices, a single call needs the stock up about 0.9% in 5 days to break even. The best published weekly edge found was about 0.3%.
+- **History tests also need** past VIX values (H-002) and past earnings dates (H-005).
 
 ### Phase 4b: History tests (allowed by the owner 2026-11-25)
 
