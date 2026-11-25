@@ -25,7 +25,7 @@ from alpaca.data.requests import (
 from alpaca.data.timeframe import TimeFrame
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import AssetStatus
-from alpaca.trading.requests import GetOptionContractsRequest
+from alpaca.trading.requests import GetCalendarRequest, GetOptionContractsRequest
 from requests.adapters import HTTPAdapter
 
 from trader.brokers.base import BrokerError
@@ -305,6 +305,13 @@ class AlpacaPaper:
             implied_volatility=_maybe_decimal(getattr(snap, "implied_volatility", None)),
             delta=_maybe_decimal(getattr(greeks, "delta", None)),
         )
+
+    def trading_days(self, first: date, last: date) -> list[date]:
+        def read() -> list[date]:
+            days = self._trading.get_calendar(GetCalendarRequest(start=first, end=last))
+            return sorted(d.date for d in days)
+
+        return self._ask("the trading calendar", read)
 
     def news(self, symbol: str, limit: int) -> list[News]:
         def read() -> list[News]:

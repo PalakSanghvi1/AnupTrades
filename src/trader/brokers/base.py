@@ -1,17 +1,32 @@
 """What every broker adapter provides. Nothing outside brokers/ knows which broker it is.
 
-Read-only for now. Orders come in Phase 3, through the executor only.
+`Broker` can only read. `TradingBroker` can also place orders, and only the executor gets one.
 """
 
 from collections.abc import Sequence
 from datetime import date
 from typing import Protocol
 
-from trader.models import Account, Clock, Contract, News, Position, Quote, Trade
+from trader.models import (
+    Account,
+    BrokerOrder,
+    Clock,
+    Contract,
+    Event,
+    News,
+    OrderTicket,
+    Position,
+    Quote,
+    Trade,
+)
 
 
 class BrokerError(Exception):
     """The broker's answer is missing or can't be trusted. Take no trading action."""
+
+
+class OrderRejected(BrokerError):
+    """The broker plainly refused an order, so it isn't waiting to fill."""
 
 
 class Broker(Protocol):
@@ -34,3 +49,19 @@ class Broker(Protocol):
         ...
 
     def news(self, symbol: str, limit: int) -> list[News]: ...
+
+    def trading_days(self, first: date, last: date) -> list[date]: ...
+
+
+class TradingBroker(Broker, Protocol):
+    def submit(self, ticket: OrderTicket) -> BrokerOrder: ...
+
+    def find_order(self, client_order_id: str) -> BrokerOrder | None:
+        """The order sent with this id, or None if the broker says there isn't one."""
+        ...
+
+    def cancel(self, broker_order_id: str) -> None: ...
+
+    def activities(self, since: date) -> list[Event]:
+        """Assignments, exercises, expirations and the stock trades they cause."""
+        ...

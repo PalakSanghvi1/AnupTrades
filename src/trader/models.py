@@ -147,6 +147,8 @@ class Order(_Model):
     by: Text  # the rule or person responsible
     reason: str = ""
     broker_order_id: str | None = None
+    proposal_hash: str | None = None  # fingerprint of the file that was checked
+    pessimistic: dict[str, Annotated[Decimal, Field(ge=0)]] | None = None  # by option symbol
 
     @model_validator(mode="after")
     def _allowed_step(self) -> Self:
@@ -290,3 +292,45 @@ class News(_Model):
     source: str
     url: str
     symbols: list[str]
+
+
+# --- orders at the broker ---------------------------------------------------------------
+
+
+class TicketLeg(_Model):
+    symbol: Text
+    side: Literal["buy", "sell"]
+    opening: bool
+
+
+class OrderTicket(_Model):
+    """One limit order, good for the day. Every leg trades `qty` contracts."""
+
+    client_order_id: ProposalId
+    qty: Qty
+    limit_price: Decimal  # positive means we pay, negative means we receive
+    legs: Annotated[list[TicketLeg], Field(min_length=1, max_length=4)]
+
+
+class LegFill(_Model):
+    symbol: Text
+    side: Literal["buy", "sell"]
+    qty: Annotated[int, Field(ge=0)]  # filled so far
+    avg_price: Annotated[Decimal, Field(ge=0)] | None
+
+
+class BrokerOrder(_Model):
+    client_order_id: str
+    broker_order_id: Text
+    status: Literal["working", "partial", "filled", "cancelled", "rejected"]
+    legs: list[LegFill]
+
+
+class Event(_Model):
+    """Something other than an order that changed a position."""
+
+    id: Text
+    at: AwareDatetime
+    kind: Literal["assignment", "exercise", "expiration", "stock_trade"]
+    symbol: Text
+    qty: int  # as the broker reports it

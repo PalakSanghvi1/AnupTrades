@@ -128,7 +128,7 @@ def test_it_has_no_way_to_place_an_order():
     public = {n for n in dir(AlpacaPaper) if not n.startswith("_")}
     assert public == {
         "connect", "clock", "account", "positions", "stock_quotes", "last_trades", "average_volume",
-        "chain", "news",
+        "chain", "news", "trading_days",
     }  # fmt: skip
 
 
