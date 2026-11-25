@@ -50,6 +50,11 @@ a live trade.
 |---|---|
 | `uv run trader --help` | Lists the commands |
 | `uv run trader check-config` | Checks every file in `config/` and shows the active limits |
+| `uv run trader status` | Market open or closed, your paper account, open positions |
+| `uv run trader quote SPY AMZN` | Stock prices, with a warning if they can't be trusted |
+| `uv run trader chain SPY` | Options for one stock, and which pass your limits |
+| `uv run trader screen` | Which allowed stocks pass your rules today |
+| `uv run trader news AMZN` | Recent headlines |
 | `uv run pytest` | Runs the tests |
 | `uv run ruff check .` | Checks the code style |
 

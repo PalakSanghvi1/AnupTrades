@@ -105,7 +105,8 @@ The `trader` CLI is the only interface the agent uses for account data, quotes, 
 │   ├── config.py                 loads and validates config/
 │   ├── models.py                 Proposal, Order, Fill, Position, AccountSnapshot
 │   ├── brokers/                  base.py (interface), alpaca.py, schwab.py
-│   ├── data/                     quotes, option chains, news, fundamentals, calendar
+│   ├── credentials.py            loads keys; refuses anything but paper keys
+│   ├── data/                     screening, company facts (provider not chosen yet)
 │   ├── risk/                     ceilings.py, rules.py (one function per rule), engine.py
 │   ├── execution/                executor.py, approvals.py, halts.py
 │   ├── ledger/                   store.py, reconcile.py, metrics.py
@@ -366,7 +367,7 @@ Tick these off in this file as they're completed. Don't start a phase until the 
 ### Phase 0: Accounts (owner, can start today)
 
 - [x] Private GitHub repo created; this file and `CLAUDE.md` committed. (2026-11-22: github.com/PalakSanghvi1/AnupTrades)
-- [ ] Alpaca account opened; paper API keys generated. Set the paper account's starting balance to $10,000 if the dashboard offers that. If it doesn't, tell Claude Code, so the risk engine treats only $10,000 of the paper balance as usable equity.
+- [x] (2026-11-25: paper keys work; balance set to $10,000) Alpaca account opened; paper API keys generated. Set the paper account's starting balance to $10,000 if the dashboard offers that. If it doesn't, tell Claude Code, so the risk engine treats only $10,000 of the paper balance as usable equity.
 - [ ] Schwab: options trading approval applied for, and a Trader API (Individual) app registered on the developer portal. Both involve review time, so start now even though they're not needed until Phase 9.
 - [ ] Email, Slack, or Discord credentials gathered for whichever channels will be used.
 
@@ -389,11 +390,22 @@ Done 2026-11-25. Carried forward:
 
 ### Phase 2: Read path
 
-- [ ] Broker interface in `brokers/base.py`; Alpaca adapter for account, positions, clock, quotes, option chains.
+- [x] Broker interface in `brokers/base.py`; Alpaca adapter for account, positions, clock, quotes, option chains.
 - [ ] Data modules: news, earnings calendar, fundamentals and estimates. Compare providers on current price and coverage, recommend one to the owner, and list the monthly cost before subscribing to anything.
-- [ ] `trader status`, `trader quote`, `trader chain`, `trader screen` with the liquidity filter.
+- [x] `trader status`, `trader quote`, `trader chain`, `trader screen` with the liquidity filter.
 
 *Done when:* the owner can run each command against the paper account and read the output.
+
+Status 2026-11-25: every command was run against the paper account during market hours. The data-modules item is open until the owner chooses a provider; news comes from Alpaca and works.
+
+**Provider recommendation, waiting for the owner: Finnhub Free ($0).** From its pricing page on 2026-11-25: personal use, 60 calls a minute, company profile with industry, one year of company news, and an earnings calendar with one month plus updates for US stocks. Analyst estimates are only in its $3,500-a-month plan. Alternatives: Financial Modeling Prep (from search results only: $19 to $29 a month with limited earnings data, $49 to $69 with calendars and estimates) and Alpha Vantage (25 calls a day free, then $49.99 a month). To test when there's a key: how far ahead the free earnings calendar looks, and which industry names it uses.
+
+Carried forward:
+
+- **Free stock quotes can be badly wrong.** They come from one exchange. TGT showed $162.49 / $181.19 while trading at $171.86. `trader quote` flags any gap over 0.5%. **Phase 3:** never use the middle of an untight stock quote.
+- **Free option quotes are indicative**, so a fresh timestamp doesn't make them exact. Judge paper results with that in mind until the real-time feed in Phase 6.
+- **Phase 3:** `hold_through_earnings` needs earnings dates. If the date is unknown, reject the entry.
+- **The $200 limit leaves few single options.** On 2026-11-25, within 10% of the stock price: 30 liquid options at $2.00 or less for SPY, 3 for TGT, none for AMZN. Spreads can fit, but they don't count toward Gate A.
 
 ### Phase 3: Risk engine, executor, ledger
 
@@ -495,7 +507,7 @@ Added 2026-11-25:
 - **Cloud run overlap:** the docs don't say what happens if two runs overlap. A local lock file can't protect separate clones, so the one-writer rule in section 5 needs a lock that lives in the remote repo.
 - **Cloud run limits:** the minimum interval is still one hour. Runs draw on normal subscription usage. Anthropic's launch blog post gave 5 runs a day on Pro and 15 on Max; the current docs don't repeat those numbers.
 - **Alpaca option orders:** stop and stop-limit are accepted for single-leg options only, not for multi-leg orders. Spreads therefore can't have a resting stop at Alpaca. https://docs.alpaca.markets/docs/options-trading
-- **Alpaca paper balance:** the default is $100,000, and the docs conflict on whether a custom balance can be chosen. Check in the dashboard. https://docs.alpaca.markets/docs/paper-trading
+- **Alpaca paper balance:** the default is $100,000. The owner was able to set $10,000 in the dashboard, and the account reports options level 3. https://docs.alpaca.markets/docs/paper-trading
 - **Alpaca paper activity delay:** assignment activity shows up in the Activities endpoint the next day, although positions and balances update at once.
 - **Schwab spreads:** Schwab's own form says spreads can only be held in a margin account, with Level 2 approval. A cash account could trade long calls and puts, but not spreads. Seen in search results only; confirm with Schwab before Phase 9.
 

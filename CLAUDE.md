@@ -47,4 +47,5 @@ uv run trader --help           # list commands
 uv run trader check-config     # validate config/ and show the active limits
 ```
 
-Coming in later phases: `trader status`, `trader reconcile`, `trader propose` and the rest.
+Read-only, using the paper account: `trader status`, `quote`, `chain`, `screen`, `news`.
+Coming in Phase 3: `trader propose`, `execute`, `approve`, `decline`, `reconcile`, `halt`, `resume`.
