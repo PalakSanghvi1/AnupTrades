@@ -1,1 +1,82 @@
 # Options Trading Agent
+
+An agent that researches US stocks, proposes options trades, and places them through a layer
+of plain code that enforces your limits. **Paper money only for now.** Nothing here can place
+a live trade.
+
+- What's being built, and in what order: [BUILD_PLAN.md](BUILD_PLAN.md)
+- The standing rules for Claude: [CLAUDE.md](CLAUDE.md)
+
+## Set up on your PC
+
+1. Install `uv`, the Python tool this project uses, then reopen your terminal:
+
+   ```powershell
+   winget install --id astral-sh.uv -e
+   ```
+
+2. In the project folder, install everything. `uv` fetches Python 3.12 for this project only:
+
+   ```powershell
+   uv sync
+   ```
+
+3. Turn on the check that stops keys from being committed:
+
+   ```powershell
+   git config core.hooksPath .githooks
+   ```
+
+4. Check that it all works:
+
+   ```powershell
+   uv run pytest
+   ```
+
+   ```powershell
+   uv run trader check-config
+   ```
+
+5. When a phase needs your keys, copy `.env.example` to `.env` and paste them into `.env`
+   yourself. Claude is blocked from reading that file.
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `uv run trader --help` | Lists the commands |
+| `uv run trader check-config` | Checks every file in `config/` and shows the active limits |
+| `uv run pytest` | Runs the tests |
+| `uv run ruff check .` | Checks the code style |
+
+## Your files
+
+| File | What it holds | Who changes it |
+|---|---|---|
+| `config/charter.md` | Your goals and preferences | You |
+| `config/risk_limits.yaml` | Your hard limits | You |
+| `config/settings.yaml` | Mode, broker, approvals, notifications | You, for mode, broker and approval |
+| `config/universe.yaml` | Which stocks are allowed or excluded | You, or Claude when you ask |
+
+After changing one, run `uv run trader check-config`. If anything is missing, misspelled or
+too loose, it says what's wrong and nothing runs.
+
+**Making a limit stricter:** change the number in `config/risk_limits.yaml`.
+
+**Making a limit looser:** it's also capped in `src/trader/risk/ceilings.py`, on purpose, so a
+typo can't remove a limit. Ask Claude in a build session to change both.
+
+## Safety guards
+
+- The git hook in step 3 blocks commits that contain anything that looks like a key.
+- A Claude Code hook (`.claude/hooks/guard.py`) blocks direct broker calls, reading `.env`, and
+  skipping the commit check. It asks you before Claude changes the charter or the risk limits.
+- Cloud sessions count as trading runs. They can write research and journals, but not the
+  rules or the code. For a cloud build session, set `TRADER_ROLE=builder` in its environment.
+
+These prevent mistakes. They are not a sandbox, which is why live trading has to wait for
+Phase 9.

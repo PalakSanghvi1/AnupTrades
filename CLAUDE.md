@@ -41,6 +41,10 @@ The owner is new to options. Explain terms in plain language and point to `kb/tr
 Fill this in as the CLI is built.
 
 ```
-uv run pytest
-uv run trader status
+uv run pytest                  # tests
+uv run ruff check .            # lint
+uv run trader --help           # list commands
+uv run trader check-config     # validate config/ and show the active limits
 ```
+
+Coming in later phases: `trader status`, `trader reconcile`, `trader propose` and the rest.
