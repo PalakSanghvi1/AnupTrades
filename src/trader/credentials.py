@@ -40,22 +40,29 @@ def read_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
+def _lookup(name: str, root: Path, env: Mapping[str, str], stored: Mapping[str, str]) -> str:
+    value = env.get(name) or stored.get(name)
+    if not value:
+        exists = (root / ".env").exists()
+        where = "is empty or missing in .env" if exists else "not found: no .env file"
+        raise CredentialsError(f"{name} {where}")
+    return value
+
+
 def alpaca_paper_keys(
     root: Path = PROJECT_ROOT, env: Mapping[str, str] = os.environ
 ) -> AlpacaPaperKeys:
     """The Alpaca paper keys. Anything that isn't a paper key is refused."""
-    path = root / ".env"
-    stored = read_dotenv(path)
-    found = {}
-    for name in ("ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY"):
-        value = env.get(name) or stored.get(name)
-        if not value:
-            where = "is empty or missing in .env" if path.exists() else "not found: no .env file"
-            raise CredentialsError(f"{name} {where}")
-        found[name] = value
-    key_id = found["ALPACA_API_KEY_ID"]
+    stored = read_dotenv(root / ".env")
+    key_id = _lookup("ALPACA_API_KEY_ID", root, env, stored)
+    secret_key = _lookup("ALPACA_API_SECRET_KEY", root, env, stored)
     if not key_id.startswith("PK"):
         raise CredentialsError(
             "ALPACA_API_KEY_ID is not a paper key (those start with PK), so it won't be used"
         )
-    return AlpacaPaperKeys(SecretStr(key_id), SecretStr(found["ALPACA_API_SECRET_KEY"]))
+    return AlpacaPaperKeys(SecretStr(key_id), SecretStr(secret_key))
+
+
+def finnhub_key(root: Path = PROJECT_ROOT, env: Mapping[str, str] = os.environ) -> SecretStr:
+    """The Finnhub key, used for earnings dates."""
+    return SecretStr(_lookup("FINNHUB_API_KEY", root, env, read_dotenv(root / ".env")))

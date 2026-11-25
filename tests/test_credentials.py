@@ -2,7 +2,7 @@
 
 import pytest
 
-from trader.credentials import CredentialsError, alpaca_paper_keys, read_dotenv
+from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key, read_dotenv
 
 PAPER, LIVE, SECRET = "PK" + "FAKE", "AK" + "FAKE", "made-up"
 
@@ -62,3 +62,18 @@ def test_printing_the_keys_hides_them(tmp_path):
     shown = repr(alpaca_paper_keys(tmp_path, {}))
     assert PAPER not in shown
     assert SECRET not in shown
+
+
+def test_finnhub_key(tmp_path):
+    write(tmp_path, "FINNHUB_API_KEY=made-up\n")
+    key = finnhub_key(tmp_path, {})
+    assert key.get_secret_value() == "made-up"
+    assert "made-up" not in repr(key)
+
+
+@pytest.mark.parametrize("text", [None, "", "FINNHUB_API_KEY="])
+def test_missing_finnhub_key_is_an_error(tmp_path, text):
+    if text is not None:
+        write(tmp_path, text)
+    with pytest.raises(CredentialsError, match="FINNHUB_API_KEY"):
+        finnhub_key(tmp_path, {})
