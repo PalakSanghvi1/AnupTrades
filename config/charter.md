@@ -14,7 +14,7 @@ Grow the account by trading options on liquid US stocks, while protecting capita
 - Strategies with a known maximum loss.
 - Holding stock is off for now, and so are cash-secured puts and covered calls.
 - Large, liquid names first. Others only if they pass the liquidity filter.
-- Nothing to do with animals or food, except as listed in config/universe.yaml.
+- Only the tech, health, pharma and energy companies listed in config/universe.yaml.
 
 ## How I want to be told things
 - I'm new to options. Explain terms the first time they appear in a report.

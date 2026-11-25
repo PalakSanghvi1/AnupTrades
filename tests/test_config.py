@@ -54,8 +54,10 @@ def test_the_owners_decisions_are_in_the_config():
     }
     assert c.risk.timing.entry_dte_range == [21, 45]
     assert c.risk.timing.same_day_round_trips is False
-    assert c.universe.when_unsure == "deny"
-    assert {"AMZN", "WMT", "COST", "SPY"} <= set(c.universe.allow_tickers)
+    assert c.universe.when_unlisted == "deny"
+    assert set(c.universe.sectors) == {"tech", "health", "pharma", "energy"}
+    assert len(c.universe.tickers) == 50
+    assert not {"KR", "ZTS", "WMT", "COST", "TGT", "SPY"} & set(c.universe.tickers)
 
 
 def test_live_tiny_takes_dollar_limits_and_keeps_every_other_limit():
@@ -237,10 +239,12 @@ def test_halts_and_errors_must_always_be_reported(root, event):
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("when_unsure: deny", "when_unsure: allow"),
-        ("deny_tickers: [KR", "deny_tickers: [AMZN, KR"),
-        ("deny_tickers: [KR", "deny_tickers: [kroger"),
-        ("  - pets", "  - broad_index_funds"),
+        ("when_unlisted: deny", "when_unlisted: allow"),
+        ("tech: [AAPL", "tech: [LLY, AAPL"),  # LLY is in two sectors
+        ("tech: [AAPL", "tech: [aapl"),
+        ("tech: [AAPL, MSFT", "tech: []\n  tech2: [AAPL, MSFT"),
+        ("deny_tickers: []", "deny_tickers: [Apple]"),
+        ("deny_tickers: []", "deny_tickers: []\nextra: 1"),
     ],
 )
 def test_a_bad_universe_fails(root, old, new):

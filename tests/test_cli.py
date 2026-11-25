@@ -7,6 +7,7 @@ from trader import cli
 from trader.brokers.base import BrokerError
 from trader.config import ConfigError
 from trader.credentials import CredentialsError
+from trader.data.company import CompanyFacts
 from trader.models import Account, Clock, Contract, News, Position, Quote, Trade
 
 NOW = datetime(2026, 11, 25, 15, tzinfo=UTC)
@@ -140,6 +141,7 @@ def test_a_connection_problem_stops_every_command(command, error, code, words, c
         raise error
 
     monkeypatch.setattr(cli, "connect", broken)
+    monkeypatch.setattr(cli, "connect_companies", lambda: None)
     assert cli.main(command) == code
     assert words in capsys.readouterr().err
 
@@ -260,27 +262,69 @@ def test_wide_stock_quotes_are_flagged(broker, capsys, bid, ask, bad):
 # --- screen and news --------------------------------------------------------------------
 
 
-def test_screen_defaults_to_the_allowed_tickers(broker, capsys):
+@pytest.fixture
+def companies(monkeypatch):
+    class Companies:
+        earnings = date(2027, 1, 27)
+
+        def facts(self, symbol):
+            return CompanyFacts(symbol=symbol, next_earnings=self.earnings, earnings_time="amc")
+
+    fake = Companies()
+    monkeypatch.setattr(cli, "connect_companies", lambda: fake)
+    return fake
+
+
+def test_screen_defaults_to_the_whole_list(broker, companies, capsys):
     assert cli.main(["screen"]) == cli.EXIT_OK
     out = capsys.readouterr().out
-    for symbol in ("AMZN", "WMT", "COST", "TGT", "SPY"):
+    for symbol in ("AAPL", "UNH", "LLY", "XOM"):
         assert f"{symbol:6} PASS" in out
+    assert "earnings about 2027-01-27" in out
+    assert "estimates" in out
+    assert out.count("PASS") == 50
 
 
-def test_screen_explains_exclusions(broker, capsys):
-    assert cli.main(["screen", "KR", "AAPL"]) == cli.EXIT_OK
+def test_screen_can_be_limited_to_a_sector(broker, companies, capsys):
+    assert cli.main(["screen", "--sector", "energy"]) == cli.EXIT_OK
     out = capsys.readouterr().out
-    assert "excluded by name" in out
-    assert "not reviewed" in out
+    assert out.count("PASS") == 11
+    assert "AAPL" not in out
 
 
-def test_screen_reports_a_check_that_could_not_be_made(broker, capsys):
+@pytest.mark.parametrize(
+    "argv", [["screen", "--sector", "food"], ["screen", "AAPL", "--sector", "tech"]]
+)
+def test_a_bad_screen_request_is_an_error(argv, broker, companies):
+    assert cli.main(argv) == cli.EXIT_BAD_CONFIG
+
+
+def test_screen_explains_exclusions(broker, companies, capsys):
+    assert cli.main(["screen", "KR"]) == cli.EXIT_OK
+    assert "not on the owner's list" in capsys.readouterr().out
+
+
+def test_screen_rejects_an_unknown_earnings_date(broker, companies, capsys):
+    companies.earnings = None
+    cli.main(["screen", "AAPL"])
+    assert "earnings date isn't known" in capsys.readouterr().out
+
+
+def test_screen_reports_a_check_that_could_not_be_made(broker, companies, capsys):
     def broken(*_):
         raise BrokerError("down")
 
     broker.chain = broken
-    assert cli.main(["screen", "SPY"]) == cli.EXIT_BROKER
+    assert cli.main(["screen", "AAPL"]) == cli.EXIT_BROKER
     assert "couldn't check: down" in capsys.readouterr().out
+
+
+def test_screen_needs_the_finnhub_key(broker, monkeypatch, capsys):
+    def missing():
+        raise CredentialsError("FINNHUB_API_KEY is missing")
+
+    monkeypatch.setattr(cli, "connect_companies", missing)
+    assert cli.main(["screen", "AAPL"]) == cli.EXIT_CREDENTIALS
 
 
 def test_news_is_cleaned_and_labelled(broker, capsys):

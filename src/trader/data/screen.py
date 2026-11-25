@@ -8,11 +8,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from trader.brokers.base import Broker, BrokerError
 from trader.config import Config, LiquidityLimits, Universe
-from trader.data.company import CompanyData
+from trader.data.company import CompanyData, CompanyDataError
 from trader.models import Contract
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 
 @dataclass(frozen=True)
@@ -22,21 +25,17 @@ class ScreenResult:
     average_volume: int | None = None
     contracts: int = 0
     liquid_contracts: int = 0
+    next_earnings: date | None = None
+    earnings_time: str | None = None
 
 
-def universe_problem(symbol: str, universe: Universe, category: str | None) -> str | None:
+def universe_problem(symbol: str, universe: Universe) -> str | None:
     """Why the owner's rules exclude this stock, or None if they allow it."""
     if symbol in universe.deny_tickers:
         return "excluded by name in universe.yaml"
-    if symbol in universe.allow_tickers:
-        return None
-    if category is None:
-        return "not reviewed: what the company does isn't known, so it counts as excluded"
-    if category in universe.deny_categories:
-        return f"excluded category: {category}"
-    if category in universe.allow_categories or category == "other":
-        return None
-    return f"unknown category {category!r}, so it counts as excluded"
+    if universe.sector_of(symbol) is None:
+        return "not on the owner's list in universe.yaml"
+    return None
 
 
 def contract_problems(c: Contract, limits: LiquidityLimits) -> list[str]:
@@ -67,23 +66,33 @@ def _screen_one(
     symbol: str, broker: Broker, companies: CompanyData, config: Config, now: datetime
 ) -> ScreenResult:
     limits = config.risk.liquidity
-    # Facts are only needed for names the owner hasn't already decided on.
-    problem = universe_problem(symbol, config.universe, companies.facts(symbol).category)
+    problem = universe_problem(symbol, config.universe)
     if problem:
         return ScreenResult(symbol, problem)
     try:
         volume = broker.average_volume(symbol)
         if volume < limits.min_underlying_avg_volume:
             return ScreenResult(symbol, "the stock trades too few shares a day", volume)
-        chain = broker.chain(symbol, *expiry_window(config, now.date()))
-    except BrokerError as e:
+        today = now.astimezone(NEW_YORK).date()
+        chain = broker.chain(symbol, *expiry_window(config, today))
+        liquid = sum(not contract_problems(c, limits) for c in chain)
+        found: dict[str, Any] = {
+            "average_volume": volume,
+            "contracts": len(chain),
+            "liquid_contracts": liquid,
+        }
+        if not liquid:
+            return ScreenResult(symbol, "no option passes the liquidity limits", **found)
+        # Asked last, because free calls are limited.
+        facts = companies.facts(symbol)
+    except (BrokerError, CompanyDataError) as e:
         return ScreenResult(symbol, f"couldn't check: {e}")
-    liquid = sum(not contract_problems(c, limits) for c in chain)
-    found: dict[str, Any] = {
-        "average_volume": volume,
-        "contracts": len(chain),
-        "liquid_contracts": liquid,
-    }
-    if not liquid:
-        return ScreenResult(symbol, "no option passes the liquidity limits", **found)
-    return ScreenResult(symbol, None, **found)
+    if facts.next_earnings is None:
+        return ScreenResult(symbol, "the next earnings date isn't known", **found)
+    return ScreenResult(
+        symbol,
+        None,
+        **found,
+        next_earnings=facts.next_earnings,
+        earnings_time=facts.earnings_time,
+    )

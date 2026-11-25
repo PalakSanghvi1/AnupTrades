@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 from trader.brokers.base import Broker, BrokerError
 from trader.config import PROJECT_ROOT, Config, ConfigError, load_config
-from trader.credentials import CredentialsError, alpaca_paper_keys
-from trader.data.company import NoProvider
+from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key
+from trader.data.company import CompanyData, CompanyDataError
 from trader.data.screen import contract_problems, expiry_window, screen, universe_problem
 from trader.models import Account, Clock, Contract, Quote, Trade
 
@@ -35,6 +35,12 @@ def connect(config: Config) -> Broker:
     from trader.brokers.alpaca import AlpacaPaper
 
     return AlpacaPaper.connect(alpaca_paper_keys())
+
+
+def connect_companies() -> CompanyData:
+    from trader.data.finnhub import Finnhub
+
+    return Finnhub.connect(finnhub_key())
 
 
 def now() -> datetime:
@@ -167,7 +173,7 @@ def _chain(config: Config, args: argparse.Namespace) -> int:
     if not args.all:
         reach = last_trade.price * NEAR_MONEY_PCT / 100
         contracts = [c for c in contracts if abs(c.strike - last_trade.price) <= reach]
-    problem = universe_problem(args.symbol, config.universe, None)
+    problem = universe_problem(args.symbol, config.universe)
     if problem:
         print(f"Note: {args.symbol} can't be traded ({problem}). Shown for information only.")
     print(f"{args.symbol} last traded at {_usd(last_trade.price)}, {_age(last_trade, at)} ago.")
@@ -189,18 +195,30 @@ def _chain(config: Config, args: argparse.Namespace) -> int:
 
 
 def _screen(config: Config, args: argparse.Namespace) -> int:
-    symbols = args.symbols or config.universe.allow_tickers
+    if args.sector and args.symbols:
+        raise ConfigError("give tickers or --sector, not both")
+    if args.sector and args.sector not in config.universe.sectors:
+        raise ConfigError(
+            f"no sector {args.sector!r}; choose from {', '.join(config.universe.sectors)}"
+        )
+    if args.sector:
+        symbols = [
+            t for t in config.universe.sectors[args.sector] if t not in config.universe.deny_tickers
+        ]
+    else:
+        symbols = args.symbols or config.universe.tickers
     failed_checks = 0
-    for r in screen(symbols, connect(config), NoProvider(), config, now()):
+    broker, companies = connect(config), connect_companies()
+    for r in screen(symbols, broker, companies, config, now()):
         if r.problem:
             failed_checks += r.problem.startswith("couldn't check")
             print(f"{r.symbol:6} no    {r.problem}")
         else:
             print(
                 f"{r.symbol:6} PASS  {r.liquid_contracts} of {r.contracts} options are liquid, "
-                f"{r.average_volume:,} shares a day"
+                f"{r.average_volume:,} shares a day, earnings about {r.next_earnings}"
             )
-    print("Passing only means it's worth researching.")
+    print("Passing only means it's worth researching. Earnings dates are estimates and can move.")
     return EXIT_BROKER if failed_checks else EXIT_OK
 
 
@@ -253,9 +271,9 @@ def _parser() -> argparse.ArgumentParser:
     chain = add("chain", _chain, "options for one stock in the allowed expiry range")
     chain.add_argument("symbol", type=_ticker, metavar="TICKER")
     chain.add_argument("--all", action="store_true", help="every strike, not just near the price")
-    add("screen", _screen, "which stocks pass the universe and liquidity rules").add_argument(
-        "symbols", nargs="*", type=_ticker, metavar="TICKER", help="default: the allowed tickers"
-    )
+    sc = add("screen", _screen, "which stocks pass the universe and liquidity rules")
+    sc.add_argument("symbols", nargs="*", type=_ticker, metavar="TICKER", help="default: the list")
+    sc.add_argument("--sector", help="only this sector (tech, health, pharma or energy)")
     news = add("news", _news, "recent headlines for one stock")
     news.add_argument("symbol", type=_ticker, metavar="TICKER")
     news.add_argument("--limit", type=_news_limit, default=10, help="1 to 50 (default 10)")
@@ -278,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except CredentialsError as e:
         print(f"KEY ERROR: nothing was done.\n{e}", file=sys.stderr)
         return EXIT_CREDENTIALS
-    except BrokerError as e:
+    except (BrokerError, CompanyDataError) as e:
         print(f"BROKER ERROR: no trading action was taken.\n{e}", file=sys.stderr)
         return EXIT_BROKER
 

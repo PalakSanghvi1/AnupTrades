@@ -204,19 +204,30 @@ class Settings(_Model):
 
 
 class Universe(_Model):
-    when_unsure: Literal["deny"]
-    deny_categories: list[str]
-    allow_categories: list[str]
-    allow_tickers: list[Ticker]
+    when_unlisted: Literal["deny"]
+    sectors: dict[str, Annotated[list[Ticker], Field(min_length=1)]] = Field(min_length=1)
     deny_tickers: list[Ticker]
 
     @model_validator(mode="after")
-    def _no_overlap(self) -> Self:
-        for kind in ("categories", "tickers"):
-            both = set(getattr(self, f"allow_{kind}")) & set(getattr(self, f"deny_{kind}"))
-            if both:
-                raise ValueError(f"both allowed and denied: {sorted(both)}")
+    def _one_sector_each(self) -> Self:
+        seen: dict[str, str] = {}
+        for sector, tickers in self.sectors.items():
+            for t in tickers:
+                if t in seen:
+                    raise ValueError(f"{t} is listed under both {seen[t]} and {sector}")
+                seen[t] = sector
         return self
+
+    @property
+    def tickers(self) -> list[str]:
+        """Every listed ticker that isn't denied, in list order."""
+        return [t for names in self.sectors.values() for t in names if t not in self.deny_tickers]
+
+    def sector_of(self, symbol: str) -> str | None:
+        for sector, tickers in self.sectors.items():
+            if symbol in tickers:
+                return sector
+        return None
 
 
 # --- loading ----------------------------------------------------------------------------

@@ -1,28 +1,16 @@
 # Which stocks the agent may trade. The liquidity numbers live in risk_limits.yaml.
+#
+# Owner's rule (2026-11-25): only these tech, health, pharma and energy companies.
+# Anything not listed here is not traded. A listed stock still has to pass the
+# liquidity limits and every other rule on the day.
 
-# Owner's rule (2026-11-25): nothing to do with animals or food, with the
-# exceptions below. If it isn't clear whether a company is excluded, it is.
-when_unsure: deny
+when_unlisted: deny
 
-deny_categories:
-  - food_and_drink_makers
-  - restaurants
-  - dedicated_grocers
-  - farming
-  - pets
-  - animal_health
-  - leather_and_fur
-  - funds_built_around_food_or_farming
+sectors:
+  tech: [AAPL, MSFT, NVDA, GOOGL, AMZN, META, AVGO, AMD, ORCL, CRM, INTC, QCOM, MU, CSCO, IBM, ADBE, NFLX, TXN, PLTR]
+  health: [UNH, CVS, MDT, ABT, TMO, BSX, HCA, ELV, CI, ISRG]
+  pharma: [LLY, JNJ, PFE, MRK, ABBV, BMY, AMGN, GILD, VRTX, MRNA]
+  energy: [XOM, CVX, COP, SLB, OXY, EOG, MPC, VLO, PSX, KMI, HAL]
 
-# Allowed even though they touch the categories above.
-allow_categories:
-  - mixed_companies_that_also_sell_food
-  - drug_makers_that_test_on_animals
-  - broad_index_funds
-
-# Named exceptions. They still have to pass the liquidity filter and every limit.
-allow_tickers: [AMZN, WMT, COST, TGT, SPY]
-
-# Excluded by name. MRK, DE, DASH and NKE are unclear cases, so they stay out
-# until the owner says otherwise.
-deny_tickers: [KR, ZTS, MRK, DE, DASH, NKE]
+# Put a ticker here to stop trading it without taking it off the list above.
+deny_tickers: []
