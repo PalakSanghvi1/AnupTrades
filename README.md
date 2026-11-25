@@ -53,7 +53,8 @@ a live trade.
 | `uv run trader status` | Market open or closed, your paper account, open positions |
 | `uv run trader quote SPY AMZN` | Stock prices, with a warning if they can't be trusted |
 | `uv run trader chain SPY` | Options for one stock, and which pass your limits |
-| `uv run trader screen` | Which allowed stocks pass your rules today |
+| `uv run trader screen` | Which stocks on your list pass your rules today (takes about a minute) |
+| `uv run trader screen --sector energy` | The same for one sector |
 | `uv run trader news AMZN` | Recent headlines |
 | `uv run pytest` | Runs the tests |
 | `uv run ruff check .` | Checks the code style |
@@ -65,7 +66,7 @@ a live trade.
 | `config/charter.md` | Your goals and preferences | You |
 | `config/risk_limits.yaml` | Your hard limits | You |
 | `config/settings.yaml` | Mode, broker, approvals, notifications | You, for mode, broker and approval |
-| `config/universe.yaml` | Which stocks are allowed or excluded | You, or Claude when you ask |
+| `config/universe.yaml` | The list of stocks the agent may trade | You, or Claude when you ask |
 
 After changing one, run `uv run trader check-config`. If anything is missing, misspelled or
 too loose, it says what's wrong and nothing runs.

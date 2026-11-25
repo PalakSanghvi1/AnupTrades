@@ -26,7 +26,7 @@ Not in scope: intraday or high-frequency trading, a backtesting engine, multiple
 | Trade length | Hold 3 to 10 trading days, using options that expire 21 to 45 calendar days out at entry (2026-11-25). Three days is a target, not a minimum: a stop or take-profit may exit sooner. The proposal's `time_stop` is at most 10 trading days after entry |
 | Profit goal | About $100 per day on $10k, **aspirational only**. Risk limits always win |
 | Max drawdown | 10% from the account's high: halt and wait for the owner |
-| Universe | Large caps with liquid options, plus anything else that passes a hard liquidity filter. **Never** companies that do anything related to animals or food (2026-11-25; the exact scope and exceptions are in section 13, Q7) |
+| Universe | A fixed list of 50 tech, health, pharma and energy companies in `config/universe.yaml` (2026-11-25). Nothing else is traded. Each still has to pass the liquidity filter. The earlier animals/food exclusion was dropped |
 | Cadence | Undecided. Start with one run per trading day; design for adding more |
 | Live autonomy | Owner approves each trade at first; switch to automatic within limits after a track record |
 | Reports and approvals | Claude mobile app, email, and Slack/Discord all built, switchable in config. Slack is on from day one (2026-11-25) |
@@ -383,7 +383,6 @@ Tick these off in this file as they're completed. Don't start a phase until the 
 
 Done 2026-11-25. Carried forward:
 
-- **Phase 2:** company categories in `universe.yaml` need an industry data source. Until then only the named tickers can be enforced, so the screener must treat every other company as unreviewed.
 - **Phase 3:** the executor must use `risk/ceilings.py`.
 - **Phase 7:** check that the guard hook runs in cloud sessions. The docs say a cloud session inside a claude.ai project doesn't load the repo's hooks or permission rules, so the scheduled task must not be created in one. `core.hooksPath` is not set in a fresh clone.
 - **Phase 9:** `live_tiny` inherits every limit it doesn't set, including the weekly 6% halt ($30 on $500) and the 20% total-risk cap ($100 on $500). The owner reviews this before going live.
@@ -396,9 +395,9 @@ Done 2026-11-25. Carried forward:
 
 *Done when:* the owner can run each command against the paper account and read the output.
 
-Status 2026-11-25: every command was run against the paper account during market hours. The data-modules item is open until the owner chooses a provider; news comes from Alpaca and works.
+Status 2026-11-25: every command was run against the paper account during market hours. The owner chose Finnhub Free ($0) for earnings dates; news comes from Alpaca. **Still open in the data-modules item:** company fundamentals.
 
-**Provider recommendation, waiting for the owner: Finnhub Free ($0).** From its pricing page on 2026-11-25: personal use, 60 calls a minute, company profile with industry, one year of company news, and an earnings calendar with one month plus updates for US stocks. Analyst estimates are only in its $3,500-a-month plan. Alternatives: Financial Modeling Prep (from search results only: $19 to $29 a month with limited earnings data, $49 to $69 with calendars and estimates) and Alpha Vantage (25 calls a day free, then $49.99 a month). To test when there's a key: how far ahead the free earnings calendar looks, and which industry names it uses.
+Finnhub Free, checked with a real key on 2026-11-25: 60 calls a minute; earnings calendar works at least 90 days ahead by company; price targets and ETF holdings are refused. A market-wide calendar request is capped at 1,500 rows, so use one company at a time. The screen ran on all 50 stocks in 76 seconds and 30 passed.
 
 Carried forward:
 
@@ -406,6 +405,8 @@ Carried forward:
 - **Free option quotes are indicative**, so a fresh timestamp doesn't make them exact. Judge paper results with that in mind until the real-time feed in Phase 6.
 - **Phase 3:** `hold_through_earnings` needs earnings dates. If the date is unknown, reject the entry.
 - **The limit leaves few single options** (it was $200 when checked; now $400). On 2026-11-25, within 10% of the stock price: 30 liquid options at $2.00 or less for SPY, 3 for TGT, none for AMZN. Spreads can fit, but they don't count toward Gate A. Across 50 tech, health, pharma and energy names, usable single options existed for 5 at $200, 8 at $300 and $400, and 20 at $800; debit spreads for 9, 16, 21 and 23.
+- **Earnings dates are estimates.** Two were on market holidays (NFLX on 2027-01-18 and OXY on 2027-02-15), and the before/after-market times look unreliable. **Phase 3:** keep a margin of days around the date, and reject a date that isn't a trading day. Don't rely on the time of day.
+- **Earnings can land inside the window.** AVGO, ADBE, ORCL, CRM and MU report on 2026-12-02 to 2026-12-17, before the options that expire 21 to 45 days out. The rule is not to hold through them.
 
 ### Phase 3: Risk engine, executor, ledger
 
@@ -529,7 +530,7 @@ Added 2026-11-25:
 4. Slack.
 5. Per-trade limit raised from 2% to 4% ($400 on $10k) on 2026-11-25, with the ceiling in code raised to match. No other number changed. One full loss trips the 3% daily stop, and three reach the 10% halt. Two changes agreed: wheel strategies and holding stock are off in `paper_10k`, and the close-before-expiry rule covers short legs too.
 6. Gate A explained. Agreed: hitting the 10% halt restarts the 6-week and 40-trade counts, and only strategies the live account can trade count toward the 40 trades and the expectancy test. The halt and no-bypass criteria still cover all trading.
-7. No companies that do anything related to animals or food, with three exceptions that are allowed: mixed companies that also sell food, such as Amazon, Walmart and Costco; drug makers that test on animals; and broad index funds such as SPY that hold some food companies. Dedicated grocers, food and drink makers, restaurants, animal-health companies and funds built around food or farming stay excluded. Doubtful cases count as excluded until the owner says otherwise.
+7. Changed 2026-11-25: the animals/food exclusion is dropped. The agent trades only the 50 tech, health, pharma and energy companies listed in `config/universe.yaml`. No limit on how many trades can be in one sector (owner's choice); most usable names are tech, so they tend to move together.
 8. Extra question, who is the owner: the person building this repo. The Alpaca account is in their name and the Schwab account will be too.
 9. Extra question, Claude plan: Max now, possibly Pro later. Keep runs small enough to fit Pro.
 
