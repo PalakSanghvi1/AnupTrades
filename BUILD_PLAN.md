@@ -528,6 +528,25 @@ Forty trades is still a small sample. This gate mainly shows the system behaves;
 
 - The owner decides. Suggested evidence: a run of approved trades where the owner changed nothing, plus a clean operational record. After the switch, every execution is still reported the moment it happens, and `trader halt` remains one command away.
 
+## 11b. Review by Codex, 2026-11-25
+
+An independent read-only review of this plan (Codex CLI). What each point means for us:
+
+| # | Finding | What we're doing |
+|---|---|---|
+| 1 | The first paper order should be one supervised long option, watched through to its close, and kept out of Gate A | Adopted: that's the plan for the first market day |
+| 2 | The rules can trap a position: a halt blocks closes, same-day closes are refused even when the stop fires, and entry orders could fill after a halt | Entries are now cancelled on any automatic halt. **Owner to decide:** allow closes that only reduce risk during loss and drawdown halts, and on the day a trade opened |
+| 3 | Spreads and condors carry assignment risk the payoff math doesn't cover | **Owner to decide:** paper trade single calls and puts only until one supervised spread has gone through, and an assignment drill has been run. A dividend rule is still needed |
+| 4 | A cloud run could place an order and die before pushing, so a fresh copy wouldn't know about it | Reconcile now halts on any open order at Alpaca that our records don't know about. Phase 7 needs one durable executor shared by every run |
+| 5 | The 10% halt is a trigger, not a ceiling. Five $400 trades could lose $2,000 (20%) before the next check | Say this plainly in reports. Phase 9: the owner agrees the dollar limits for `live_tiny` before live use |
+| 6 | Closed-trade results can look fine while losing trades are still open; one snapshot a day misses drops in between | Phase 8: report realized and unrealized results together, mark open trades at what they'd sell for, and say how often equity is sampled. Model missed fills and fees |
+| 7 | History tests can't undo a stock list picked today, or show that every leg of a spread could really be traded | Phase 4b already compares with random picks; label such tests exploratory and record what data was missing |
+| 8 | Five supporting trades can be one market move; repeated gate checks can catch a lucky stretch | Phase 8: count overlapping trades as one, and fix evaluation dates in advance |
+| 9 | Live approval needs an identity only the owner has | Phase 9, as planned |
+| 10 | The plan's example shows the expiry breakeven, but we sell earlier | Reports show both: the expiry breakeven, and "worth selling for more than you paid" |
+
+A separate code review found 17 defects; 15 were fixed on 2026-11-25. The two not taken: closes skipping the liquidity check is deliberate, so a close isn't trapped; and an agent recording session approvals is a known limit until Phase 9.
+
 ## 12. External facts checked on 2026-11-22
 
 Re-verify before depending on any of these.
