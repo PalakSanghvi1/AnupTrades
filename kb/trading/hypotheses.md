@@ -98,6 +98,12 @@ Rules:
   ledger isn't above the control's.
 - **Note:** 40 trades is a small sample. Passing is weak evidence. Failing clearly is stronger.
 
+## D-001 Useless rule (a check of the tester itself)
+
+- **What:** picks stocks by scrambling the date and ticker, so it can't know anything.
+- **Wrong if:** it beats or trails the control by more than chance would explain. That would mean
+  the tester is broken, not that the rule works.
+
 ## Not being tested, and why
 
 - **Options bought just before earnings:** we don't hold through earnings.

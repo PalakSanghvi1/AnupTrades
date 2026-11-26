@@ -30,3 +30,6 @@ state/.lock
 Thumbs.db
 .vscode/
 .idea/
+
+# Downloaded past prices for history tests
+.cache/
