@@ -195,13 +195,15 @@ class Ledger:
         for f in fills:
             by_proposal.setdefault(f.proposal_id, []).append(f)
         proposals = {pid: self.checked_proposal(pid) for pid in by_proposal}
-        # How much of each option has gone through assignment, exercise or expiration.
-        gone = {}
-        for e in events:
+        # Assignments, exercises and expirations, oldest first. Each can only use up a
+        # contract opened before it, and trades opened earlier are used up first.
+        gone: dict[str, list[list]] = {}
+        for e in sorted(events, key=lambda x: x.at):
             if e.kind not in ("stock_trade", "unknown"):
-                gone[e.symbol] = gone.get(e.symbol, 0) + abs(e.qty)
+                gone.setdefault(e.symbol, []).append([e.at, abs(e.qty)])
         out = []
-        for pid, own in by_proposal.items():
+        by_open = sorted(by_proposal.items(), key=lambda kv: min(f.at for f in kv[1]))
+        for pid, own in by_open:
             p = proposals[pid]
             if p.action is not Action.OPEN:
                 continue
@@ -211,7 +213,7 @@ class Ledger:
 
     @staticmethod
     def _remaining(
-        p: Proposal, own: Sequence[Fill], closing: Sequence[Fill], gone: dict[str, int]
+        p: Proposal, own: Sequence[Fill], closing: Sequence[Fill], gone: dict[str, list[list]]
     ) -> Iterable[OpenTrade]:
         left: list[Leg] = []
         net = Decimal(0)  # per share, positive means we paid
@@ -226,8 +228,13 @@ class Ledger:
             closed = sum(f.qty for f in closing if f.symbol == symbol)
             if closed > bought:
                 raise LedgerError(f"{p.id} has closed more of {symbol} than it opened")
-            used = min(gone.get(symbol, 0), bought - closed)
-            gone[symbol] = gone.get(symbol, 0) - used
+            opened_at = min(f.at for f in mine)
+            used = 0
+            for entry in gone.get(symbol, []):
+                if entry[0] > opened_at and used < bought - closed:
+                    take = min(entry[1], bought - closed - used)
+                    entry[1] -= take
+                    used += take
             remaining = bought - closed - used
             if remaining < 0:
                 raise LedgerError(f"{p.id} has closed more of {symbol} than it opened")
@@ -271,6 +278,7 @@ class Ledger:
         """Orders to open a trade that may still fill. A part-filled one counts only its rest."""
         out = []
         fills = self.fills()
+        held = {t.id for t in self.open_trades()}
         for pid, state in self.states().items():
             if state not in WORKING:
                 continue
@@ -292,7 +300,8 @@ class Ledger:
                     opened_at=self.history(pid)[-1].at,
                     max_loss=s.max_loss * (total - filled) / total,
                     is_credit=s.is_credit,
-                    counts_as_position=filled == 0,
+                    # Takes a slot unless its filled part is still held, which takes one.
+                    counts_as_position=p.id not in held,
                 )
             )
         return out
@@ -335,9 +344,16 @@ class Ledger:
         *,
         reset_high: bool = False,
         previous_close: Decimal | None = None,
+        first_high: Decimal | None = None,
     ) -> AccountSnapshot:
+        """`first_high` is the highest the account was before we started keeping records."""
         before = self.high_water_mark()
-        high = equity if reset_high or before is None else max(before, equity)
+        if reset_high:
+            high = equity
+        elif before is None:
+            high = max(equity, first_high or equity)
+        else:
+            high = max(before, equity)
         row = AccountSnapshot(
             at=at, equity=equity, cash=cash, high_water_mark=high, previous_close=previous_close
         )

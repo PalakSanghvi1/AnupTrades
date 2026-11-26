@@ -129,7 +129,7 @@ def test_it_has_no_way_to_place_an_order():
     public = {n for n in dir(AlpacaPaper) if not n.startswith("_")}
     assert public == {
         "connect", "clock", "account", "positions", "stock_quotes", "last_trades", "average_volume",
-        "chain", "news", "trading_days",
+        "chain", "news", "trading_days", "equity_closes",
     }  # fmt: skip
 
 
@@ -285,3 +285,12 @@ def test_any_failure_is_a_broker_error_without_details(fake, method, error):
     with pytest.raises(BrokerError) as e:
         getattr(broker(fake), method)()
     assert "KEY-123" not in str(e.value)
+
+
+def test_equity_closes(fake):
+    import time
+
+    stamps = [time.mktime((2026, 11, d, 0, 0, 0, 0, 0, -1)) for d in (26, 27, 30)]
+    fake.trading.get = lambda path, params: {"timestamp": stamps, "equity": [0, 10000.5, 10100]}
+    closes = broker(fake).equity_closes(date(2026, 11, 1), date(2026, 11, 30))
+    assert closes == {date(2026, 11, 27): Decimal("10000.5"), date(2026, 11, 30): Decimal("10100")}

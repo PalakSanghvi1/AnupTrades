@@ -292,6 +292,12 @@ def test_events_ask_for_every_kind_and_keep_only_options(broker, api):
     assert "activity_types" not in api.asked[0][1]
 
 
+def test_too_many_open_orders_to_check_is_an_error(broker, api):
+    api.open = [placed(client_order_id=f"P-2026-11-30-{i:03d}") for i in range(500)]
+    with pytest.raises(BrokerError, match="too many"):
+        broker.open_orders()
+
+
 def test_open_orders(broker, api):
     api.open = [placed(), placed(client_order_id="P-2026-11-30-002")]
     assert [o.client_order_id for o in broker.open_orders()] == [PID, "P-2026-11-30-002"]

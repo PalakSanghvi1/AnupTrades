@@ -314,6 +314,22 @@ class AlpacaPaper:
 
         return self._ask("the trading calendar", read)
 
+    def equity_closes(self, first: date, last: date) -> dict[date, Decimal]:
+        def read() -> dict[date, Decimal]:
+            span = max(1, (self._now().date() - first).days // 30 + 1)
+            answer = self._trading.get(
+                "/account/portfolio/history", {"period": f"{span}M", "timeframe": "1D"}
+            )
+            out = {}
+            for stamp, value in zip(answer["timestamp"], answer["equity"], strict=True):
+                day = datetime.fromtimestamp(stamp, tz=NEW_YORK).date()
+                # Days before the account existed show as zero or nothing.
+                if value and first <= day <= last:
+                    out[day] = _money(value)
+            return out
+
+        return self._ask("the account's daily closes", read)
+
     def news(self, symbol: str, limit: int) -> list[News]:
         def read() -> list[News]:
             answer = self._news.get_news(NewsRequest(symbols=symbol, limit=limit))

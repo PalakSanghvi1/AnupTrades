@@ -170,3 +170,14 @@ def test_a_lopsided_condor_only_has_the_breakevens_that_exist():
     r = analyze(Strategy("iron_condor"), legs, D("2.00"))
     assert r.max_loss == 300
     assert r.breakevens == [D("57.00")]
+
+
+def test_a_condor_side_exactly_as_wide_as_the_credit_breaks_even_at_its_bought_strike():
+    legs = [
+        leg("buy", "put", 45),
+        leg("sell", "put", 46),
+        leg("sell", "call", 55),
+        leg("buy", "call", 60),
+    ]
+    r = analyze(Strategy("iron_condor"), legs, D("1.00"))
+    assert r.breakevens == [D("45.00"), D("56.00")]

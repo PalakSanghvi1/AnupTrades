@@ -5,6 +5,7 @@
 
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
 from typing import Protocol
 
 from trader.models import (
@@ -51,6 +52,10 @@ class Broker(Protocol):
     def news(self, symbol: str, limit: int) -> list[News]: ...
 
     def trading_days(self, first: date, last: date) -> list[date]: ...
+
+    def equity_closes(self, first: date, last: date) -> dict[date, Decimal]:
+        """The account's equity at each day's close, as the broker recorded it."""
+        ...
 
 
 class TradingBroker(Broker, Protocol):

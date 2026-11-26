@@ -179,6 +179,8 @@ class AlpacaPaperTrading(AlpacaPaper):
             orders = self._trading.get_orders(
                 filter=GetOrdersRequest(status=QueryOrderStatus.OPEN, nested=True, limit=500)
             )
+            if len(orders) >= 500:
+                raise BrokerError("too many open orders to check them all")
             return [self._order(o, o.client_order_id) for o in orders]
 
         return self._ask("open orders", read)

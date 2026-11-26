@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from trader.brokers.base import BrokerError, OrderRejected, TradingBroker
@@ -39,6 +39,10 @@ POLL_SECONDS = 2
 CUTOFF_BEFORE_CLOSE = timedelta(minutes=5)
 # Assignment and exercise can be reported days after the fill they relate to.
 ACTIVITY_LOOKBACK = timedelta(days=7)
+# Older activity belongs to positions long closed, since no option is held past 45 days.
+ACTIVITY_WINDOW = timedelta(days=60)
+# How far back to look for the account's highest daily close, the first time.
+HISTORY_FOR_HIGH = timedelta(days=365)
 BY_SETTINGS = "settings: approval not required"
 
 
@@ -100,7 +104,12 @@ class Executor:
         if stocks:
             prices = self._broker.last_trades(sorted({x.symbol for x in stocks}))
             for x in stocks:
-                value = abs(x.qty) * max(x.avg_price, prices[x.symbol].price)
+                # Short stock can rise without limit; long stock can fall to zero.
+                value = (
+                    Decimal("Infinity")
+                    if x.qty < 0
+                    else abs(x.qty) * max(x.avg_price, prices[x.symbol].price)
+                )
                 stock_value[x.underlying] = stock_value.get(x.underlying, Decimal(0)) + value
         earnings = None
         if opening:
@@ -123,10 +132,27 @@ class Executor:
             stock_value=stock_value,
             entries_today=self._ledger.entries_on(today),
             closing=self._ledger.pending_closes(exclude=p.id),
-            day_start_equity=self._ledger.day_start_equity(today),
-            week_start_equity=self._ledger.week_start_equity(today),
+            **self._starts(today),
             high_water_mark=self._ledger.high_water_mark(),
         )
+
+    def _starts(self, today: date) -> dict[str, Decimal | None]:
+        """Equity at the last close before today and before this week, from the broker.
+
+        Our own snapshots are used only if the broker has no closes, as with a new account.
+        """
+        monday = today - timedelta(days=today.weekday())
+        closes = self._broker.equity_closes(today - timedelta(days=21), today - timedelta(days=1))
+        if not closes:
+            return {
+                "day_start_equity": self._ledger.day_start_equity(today),
+                "week_start_equity": self._ledger.week_start_equity(today),
+            }
+        days = sorted(closes)
+        before_week = [d for d in days if d < monday]
+        # An account newer than this week starts from its first close.
+        week = closes[before_week[-1]] if before_week else closes[days[0]]
+        return {"day_start_equity": closes[days[-1]], "week_start_equity": week}
 
     def _load(self, proposal_id: str) -> tuple[Proposal, str]:
         if not ID.fullmatch(proposal_id):
@@ -232,23 +258,24 @@ class Executor:
         verdict = evaluate(p, context)
         if not verdict.allowed:
             return self._expire(proposal_id, verdict.reason or "no rules ran")
-        # Gathering the data takes time. Check again what could have changed meanwhile.
-        if self._halts.active():
-            return None
+        # Gathering the data takes time. Check again what could have changed meanwhile, and
+        # check for a halt last of all, right before sending.
         stale = self._gone_stale(p, context)
         if stale:
             return self._expire(proposal_id, stale)
+        if self._halts.active():
+            return None
         self._send(p, context)
         return Outcome(proposal_id, State.SUBMITTED)
 
     def _gone_stale(self, p: Proposal, context: Context) -> str | None:
-        now = self._now()
+        clock = self._broker.clock()
+        now = self._now()  # after the clock answers, so slow answers count
         limit = self._config.risk.orders.max_quote_age_seconds
         for leg in p.legs:
             option = context.find(leg)
             if option is None or option.quote is None or not option.quote.is_fresh(now, limit):
                 return "a quote went stale before the order could be sent"
-        clock = self._broker.clock()
         if not clock.is_open:
             return "the market closed before the order could be sent"
         if now > clock.next_close - CUTOFF_BEFORE_CLOSE:
@@ -407,6 +434,18 @@ class Executor:
 
     def reconcile(self) -> Reconciled:
         """Compare our record with the broker's. Any difference halts trading."""
+        try:
+            return self._reconcile()
+        except BaseException:
+            # If a halt was set before things went wrong, waiting entries still must not fill.
+            if self._halts.active():
+                try:
+                    self._cancel_waiting_entries()
+                except Exception:  # noqa: S110  # the original error matters more
+                    pass
+            raise
+
+    def _reconcile(self) -> Reconciled:
         self.sync()
         events = self._collect_events()
         expected = self._ledger.expected_positions()
@@ -435,9 +474,15 @@ class Executor:
                 by="reconcile", at=at,
             )  # fmt: skip
         account = self._broker.account()
+        first_high = None
+        if self._ledger.high_water_mark() is None:
+            today = new_york_date(at)
+            history = self._broker.equity_closes(today - HISTORY_FOR_HIGH, today)
+            first_high = max(history.values(), default=None)
         snapshot = self._ledger.add_snapshot(
-            at, account.equity, account.cash, previous_close=account.previous_close
-        )
+            at, account.equity, account.cash, previous_close=account.previous_close,
+            first_high=first_high,
+        )  # fmt: skip
         self._check_drawdown(snapshot)
         if self._halts.active():
             self._cancel_waiting_entries()
@@ -470,7 +515,10 @@ class Executor:
         if not fills:
             return []
         known = {e.id for e in self._ledger.events()}
-        since = min(new_york_date(f.at) for f in fills) - ACTIVITY_LOOKBACK
+        since = max(
+            min(new_york_date(f.at) for f in fills) - ACTIVITY_LOOKBACK,
+            new_york_date(self._now()) - ACTIVITY_WINDOW,
+        )
         new = [e for e in self._broker.activities(since) if e.id not in known]
         at = self._now()
         # The halt is written before the events, so a crash in between still leaves it.

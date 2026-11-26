@@ -103,9 +103,9 @@ def _iron_condor(legs: Sequence[Leg], price: Decimal) -> Structure:
     width = max(put_width, call_width)
     _check(price < width, "receiving the full width or more isn't a real price")
     scale = SHARES * qty
-    # A side whose width is no more than the credit can't lose, so it has no breakeven.
-    breakevens = [put_high.strike - price] if price < put_width else []
-    breakevens += [call_low.strike + price] if price < call_width else []
+    # A side narrower than the credit can't lose, so it has no breakeven.
+    breakevens = [put_high.strike - price] if price <= put_width else []
+    breakevens += [call_low.strike + price] if price <= call_width else []
     return Structure((width - price) * scale, price * scale, breakevens, True)
 
 
