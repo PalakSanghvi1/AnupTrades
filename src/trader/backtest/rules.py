@@ -36,13 +36,17 @@ class RecentLosers:
 
 @dataclass(frozen=True)
 class Useless:
-    """D-001: picks by a scramble of the date and ticker. It can't know anything."""
+    """D-001: picks by a scramble of the date and ticker. It can't know anything.
 
+    Each `salt` gives a different scramble, so many can be run to see the spread chance gives.
+    """
+
+    salt: str = ""
     name: str = "useless"
     direction: Literal["up", "down"] = "up"
 
     def pick(self, view: View, eligible: Sequence[str], n: int) -> list[str]:
         def scramble(s: str) -> str:
-            return hashlib.sha256(f"{view.today}{s}".encode()).hexdigest()
+            return hashlib.sha256(f"{self.salt}{view.today}{s}".encode()).hexdigest()
 
         return sorted(eligible, key=scramble)[:n]

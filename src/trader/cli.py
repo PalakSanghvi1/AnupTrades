@@ -10,6 +10,10 @@ from importlib.metadata import version
 from zoneinfo import ZoneInfo
 
 from trader import trading_commands
+from trader.backtest import runner
+from trader.backtest.history import Store
+from trader.backtest.log import PERIODS, TestLog, TestRefused
+from trader.backtest.study import Peeking
 from trader.brokers.base import Broker, BrokerError
 from trader.config import PROJECT_ROOT, Config, ConfigError, load_config
 from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key
@@ -29,6 +33,7 @@ EXIT_STATE = 6
 EXIT_REFUSED = 7
 
 STATE = PROJECT_ROOT / "state"
+HISTORY_CACHE = PROJECT_ROOT / ".cache" / "history"
 NEAR_MONEY_PCT = 10
 # Free-plan stock quotes come from one exchange and can be far apart. Beyond this gap the
 # middle isn't a price.
@@ -48,6 +53,26 @@ def connect_companies() -> CompanyData:
     from trader.data.finnhub import Finnhub
 
     return Finnhub.connect(finnhub_key())
+
+
+def history_source() -> runner.Loader:
+    """Past daily prices from Alpaca, saved on disk. The keys are read here, before any test is
+    logged, so a missing key can't use up a once-only period."""
+    from trader.backtest.alpaca_history import AlpacaHistory
+
+    source = AlpacaHistory(alpaca_paper_keys(), HISTORY_CACHE)
+
+    def load(symbols: Sequence[str]) -> Store:
+        try:
+            return source.stocks(symbols)
+        except Exception as e:  # any download or cache failure
+            raise runner.HistoryError(f"couldn't get past prices: {e}") from e
+
+    return load
+
+
+def history_log() -> TestLog:
+    return TestLog(runner.LOG_PATH, runner.HYPOTHESES)
 
 
 def now() -> datetime:
@@ -246,6 +271,14 @@ def _news(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _backtest(config: Config, args: argparse.Namespace) -> int:
+    symbols = [*config.universe.tickers, runner.BENCHMARK]
+    load = history_source()
+    outcome = runner.run_idea(args.idea, args.period, symbols, load, history_log(), now)
+    print("\n".join(runner.explain(outcome)))
+    return EXIT_OK
+
+
 def _writes(name: str) -> Callable[[Config, argparse.Namespace], int]:
     """A command from trading_commands, looked up when it runs."""
 
@@ -265,6 +298,13 @@ def _ticker(text: str) -> str:
     if not re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", symbol):
         raise argparse.ArgumentTypeError(f"{text!r} isn't a ticker symbol")
     return symbol
+
+
+def _idea(text: str) -> str:
+    idea = text.strip().upper()
+    if not re.fullmatch(r"[HD]-\d{3}", idea):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't an idea id like H-001")
+    return idea
 
 
 def _news_limit(text: str) -> int:
@@ -315,6 +355,12 @@ def _parser() -> argparse.ArgumentParser:
     news = add("news", _news, "recent headlines for one stock")
     news.add_argument("symbol", type=_ticker, metavar="TICKER")
     news.add_argument("--limit", type=_news_limit, default=10, help="1 to 50 (default 10)")
+    test = add("backtest", _backtest, "test a written-down idea on past stock prices")
+    test.add_argument("idea", type=_idea, metavar="IDEA", help="for example H-001")
+    test.add_argument(
+        "--period", required=True, choices=list(PERIODS),
+        help="explore can be repeated; check and final run once per idea, ever",
+    )  # fmt: skip
     return parser
 
 
@@ -340,7 +386,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (LedgerError, LockHeld) as e:
         print(f"RECORD ERROR: no new trading action was taken.\n{e}", file=sys.stderr)
         return EXIT_STATE
-    except (ProposalError, NotOwner) as e:
+    except runner.HistoryError as e:
+        print(f"DATA ERROR: the test is logged as started, with no result.\n{e}", file=sys.stderr)
+        return EXIT_BROKER
+    except (ProposalError, NotOwner, TestRefused, Peeking) as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return EXIT_REFUSED
 
