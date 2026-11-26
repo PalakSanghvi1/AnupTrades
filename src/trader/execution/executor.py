@@ -150,8 +150,13 @@ class Executor:
             }
         days = sorted(closes)
         before_week = [d for d in days if d < monday]
-        # An account newer than this week starts from its first close.
-        week = closes[before_week[-1]] if before_week else closes[days[0]]
+        if before_week:
+            week = closes[before_week[-1]]
+        else:
+            # A new account: its first close, or what we recorded before it, whichever is
+            # higher, so a loss on its first day still counts.
+            recorded = self._ledger.week_start_equity(today)
+            week = max(closes[days[0]], recorded) if recorded is not None else closes[days[0]]
         return {"day_start_equity": closes[days[-1]], "week_start_equity": week}
 
     def _load(self, proposal_id: str) -> tuple[Proposal, str]:
@@ -231,6 +236,8 @@ class Executor:
                 if outcome:
                     result.outcomes.append(outcome)
             if self._halts.active():
+                # A halt can land just after an order goes out. Don't let it fill.
+                self._cancel_waiting_entries()
                 break
         self._wait_for_fills()
         states = self._ledger.states()
@@ -515,9 +522,13 @@ class Executor:
         if not fills:
             return []
         known = {e.id for e in self._ledger.events()}
+        # From a week before the last time we looked, so a long gap offline loses nothing.
+        # Never before the first fill, and never more than a window back from that look.
+        snapshots = self._ledger.snapshots()
+        last_look = new_york_date(snapshots[-1].at) if snapshots else new_york_date(self._now())
         since = max(
             min(new_york_date(f.at) for f in fills) - ACTIVITY_LOOKBACK,
-            new_york_date(self._now()) - ACTIVITY_WINDOW,
+            min(last_look, new_york_date(self._now()) - ACTIVITY_WINDOW) - ACTIVITY_LOOKBACK,
         )
         new = [e for e in self._broker.activities(since) if e.id not in known]
         at = self._now()

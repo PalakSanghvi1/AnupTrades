@@ -288,9 +288,10 @@ def test_any_failure_is_a_broker_error_without_details(fake, method, error):
 
 
 def test_equity_closes(fake):
-    import time
+    from zoneinfo import ZoneInfo
 
-    stamps = [time.mktime((2026, 11, d, 0, 0, 0, 0, 0, -1)) for d in (26, 27, 30)]
+    ny = ZoneInfo("America/New_York")  # not the computer's own time zone
+    stamps = [datetime(2026, 11, d, tzinfo=ny).timestamp() for d in (26, 27, 30)]
     fake.trading.get = lambda path, params: {"timestamp": stamps, "equity": [0, 10000.5, 10100]}
     closes = broker(fake).equity_closes(date(2026, 11, 1), date(2026, 11, 30))
     assert closes == {date(2026, 11, 27): Decimal("10000.5"), date(2026, 11, 30): Decimal("10100")}

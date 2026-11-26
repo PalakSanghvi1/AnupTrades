@@ -228,11 +228,13 @@ class Ledger:
             closed = sum(f.qty for f in closing if f.symbol == symbol)
             if closed > bought:
                 raise LedgerError(f"{p.id} has closed more of {symbol} than it opened")
-            opened_at = min(f.at for f in mine)
             used = 0
             for entry in gone.get(symbol, []):
-                if entry[0] > opened_at and used < bought - closed:
-                    take = min(entry[1], bought - closed - used)
+                # Only contracts this trade already held when the event happened.
+                held_then = sum(f.qty for f in mine if f.at < entry[0]) - used
+                room = min(held_then, bought - closed - used)
+                if room > 0 and entry[1] > 0:
+                    take = min(entry[1], room)
                     entry[1] -= take
                     used += take
             remaining = bought - closed - used

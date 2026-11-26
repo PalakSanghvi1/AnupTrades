@@ -1114,10 +1114,13 @@ def test_a_halt_raised_during_the_last_checks_stops_the_send(rig):
 def test_the_closing_cutoff_uses_the_time_after_asking_the_clock(rig):
     pid = rig.write()
     rig.ex.propose(pid)
-    close_at = rig.broker.now + timedelta(minutes=7)
+    close_at = rig.broker.now + timedelta(minutes=7)  # the cutoff is 2 minutes from now
+    calls = []
 
     def slow_clock():
-        rig.broker.now += timedelta(minutes=3)  # the answer takes a while
+        calls.append(1)
+        if len(calls) == 2:  # only the last look is slow
+            rig.broker.now += timedelta(minutes=3)
         return Clock(at=rig.broker.now, is_open=True, next_open=close_at, next_close=close_at)
 
     rig.broker.clock = slow_clock
@@ -1210,9 +1213,82 @@ def test_short_stock_has_no_loss_limit(rig):
 
 
 def test_activity_is_read_for_a_bounded_window(rig):
+    """Run daily for months: each look reaches back about two months, not to the first fill."""
     opened(rig)
     rig.later(days=100)
     rig.ex.reconcile()
-    assert rig.broker.looked_since[-1] == date(2026, 11, 30) + timedelta(days=100) - timedelta(
-        days=60
-    )
+    rig.later(days=1)
+    rig.ex.reconcile()
+    today = date(2026, 11, 30) + timedelta(days=101)
+    assert rig.broker.looked_since[-1] == today - timedelta(days=60) - timedelta(days=7)
+
+
+# --- found by Codex's third look, 2026-11-25 --------------------------------------------
+
+
+def test_an_assignment_only_uses_contracts_filled_before_it(rig):
+    """A sells one, B sells one, both are assigned, then A sells another. A still holds one."""
+    from trader.models import Fill
+
+    def short(pid, day):
+        return Fill(proposal_id=pid, broker_order_id="B", symbol=CALL55, side="sell", qty=1,
+                    price=D(1), pessimistic_price=D(1), at=datetime(2026, 11, day, 15, tzinfo=UTC))  # fmt: skip
+
+    def long(pid, day):
+        return short(pid, day).model_copy(update={"symbol": CALL50, "side": "buy"})
+
+    a = rig.spread("P-2026-11-30-001", legs=[
+        {"side": "buy", "type": "call", "strike": 50, "expiry": "2026-12-31", "qty": 2},
+        {"side": "sell", "type": "call", "strike": 55, "expiry": "2026-12-31", "qty": 2},
+    ], plain_summary={"max_loss_usd": 210, "max_gain_usd": 790, "breakeven": 51.05, "needs": "n"})  # fmt: skip
+    b = rig.spread("P-2026-11-30-002")
+    for pid in (a, b):
+        rig.ledger.move(
+            pid, State.VALIDATED, by="t", at=START, proposal_hash=rig.ledger.load_proposal(pid)[1]
+        )
+    rig.ledger.add_fill(long(a, 2))
+    rig.ledger.add_fill(short(a, 2))
+    rig.ledger.add_fill(long(b, 3))
+    rig.ledger.add_fill(short(b, 3))
+    rig.ledger.add_event(Event(id="x", at=datetime(2026, 11, 4, 5, tzinfo=UTC), kind="assignment",
+                               symbol=CALL55, qty=2))  # fmt: skip
+    rig.ledger.add_fill(long(a, 5))
+    rig.ledger.add_fill(short(a, 5))
+    trades = {t.id: t for t in rig.ledger.open_trades()}
+    short_a = [x for x in trades[a].legs if x.side == "sell"]
+    assert short_a and short_a[0].qty == 1
+    assert [x.side for x in trades[b].legs] == ["buy"]
+
+
+def test_activity_is_read_from_a_week_before_the_last_reconcile(rig):
+    opened(rig)
+    rig.ex.reconcile()
+    rig.later(days=90)  # the program didn't run for three months
+    rig.ex.reconcile()
+    assert rig.broker.looked_since[-1] == date(2026, 11, 30) - timedelta(days=7)
+
+
+def test_a_new_accounts_first_week_counts_its_opening_value(rig):
+    rig.ledger.add_snapshot(datetime(2026, 11, 30, 15, tzinfo=UTC), D(10000), D(10000))  # Monday
+    rig.broker.now = datetime(2026, 12, 1, 15, 30, tzinfo=UTC)  # Tuesday
+    rig.broker.closes = {date(2026, 11, 30): D(9000)}  # the account's only close
+    rig.broker.equity = D(9000)
+    c = rig.ex.context(rig.ledger.load_proposal(rig.write("P-2026-12-01-001"))[0])
+    assert c.week_start_equity == 10000
+
+
+def test_an_order_that_slips_out_as_a_halt_lands_is_cancelled(rig):
+    rig.broker.behavior = "work"
+    pid = rig.write()
+    rig.ex.propose(pid)
+    submit = rig.broker.submit
+
+    def racing(ticket):
+        order = submit(ticket)
+        rig.halts.set("manual", "stop", by="owner", at=START)  # lands just after sending
+        return order
+
+    rig.broker.submit = racing
+    rig.ex.execute()
+    assert rig.broker.cancelled == ["B1"]
+    assert rig.state_of(pid) is State.CANCELLED
