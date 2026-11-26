@@ -14,7 +14,7 @@ Rules:
 | Id | Idea | Status | For | Against |
 |---|---|---|---|---|
 | H-000 | Control: random picks | Yardstick | – | – |
-| H-001 | Recent losers bounce | Untested | 0 | 0 |
+| H-001 | Recent losers bounce | **Failed** on history, 2026-11-25 | – | – |
 | H-002 | Recent losers bounce when the market is nervous | Untested | 0 | 0 |
 | H-003 | Cheap options beat expensive ones | Untested | 0 | 0 |
 | H-004 | Selling expensive options with a limit | Untested | 0 | 0 |
@@ -41,6 +41,18 @@ Rules:
   hurdle for a single call with a 2% price gap. A smaller edge may be real, but options can't
   earn it.
 - **Expectation:** it will probably fail that test.
+- **Result, 2026-11-25** (stock prices, 100 random runs, 0.05% cost each way; tests 4 to 6 in
+  [the test log](test-log.jsonl)):
+
+  | Period | Edge over random | Beat random runs |
+  |---|---|---|
+  | 2016-01 to 2025-09 | +0.20 points | 100 of 100 |
+  | 2025-10 to 2026-06 | +0.41 points | 99 of 100 |
+  | 2026-07 to 2026-11 | +0.04 points | 54 of 100 |
+
+  **Failed.** A small bounce seems to have existed, but it's well below the 0.9-point hurdle in
+  every period, and it disappeared in the most recent months. Not worth trading with options.
+  Tests 1 and 2 were run with SPY wrongly allowed as a pick and don't count.
 
 ## H-002 Recent losers bounce when the market is nervous
 
@@ -103,6 +115,9 @@ Rules:
 - **What:** picks stocks by scrambling the date and ticker, so it can't know anything.
 - **Wrong if:** it beats or trails the control by more than chance would explain. That would mean
   the tester is broken, not that the rule works.
+- **Result, 2026-11-25 (test 3):** fair. Thirty scrambles averaged +0.328% per 5 days against
+  random picks' +0.331%. (Test 1 looked unfair; it used one scramble against 20 random runs,
+  which is too few, and let SPY be picked.)
 
 ## Not being tested, and why
 

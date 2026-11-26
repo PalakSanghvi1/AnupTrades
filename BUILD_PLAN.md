@@ -456,8 +456,8 @@ Found while writing it:
 Comes after Phases 3 and 4, so it reuses the real risk rules and tests ideas that research wrote down first.
 
 - [ ] A small, read-only backtester: daily steps, past stock and option prices from Alpaca, the same limits as the risk engine. It never touches the broker's order functions.
-- [ ] A test log that records every idea tried, including failures, before its result is known.
-- [ ] Every result shown next to a random control on the same stocks and days, and next to holding SPY.
+- [x] A test log that records every idea tried, including failures, before its result is known.
+- [x] Every result shown next to a random control on the same stocks and days, and next to holding SPY.
 
 Rules, so history doesn't fool us:
 
@@ -470,6 +470,13 @@ Rules, so history doesn't fool us:
 - Passing a history test earns a paper trial. It never counts toward Gate A.
 
 *Done when:* a deliberately useless rule shows no edge over the random control, a rule that peeks at the future is caught by a test, and one written-down idea has been run through all three periods.
+
+Status 2026-11-25: the stock version is built and meets the "done when" list. The useless rule showed no edge (test 3), a peeking rule is caught by tests, and H-001 went through all three periods and failed. `trader backtest IDEA --period ...` runs an idea. **Still open in the first item:** the option version is built and tested on made-up prices, but hasn't been run on Alpaca's past option prices yet.
+
+Learned while building it:
+
+- One random scramble against 20 random runs is too twitchy a fairness check. The tester check now runs 30 scrambles against 100 random runs.
+- A rule that keeps its own copy of the prices could peek without the check noticing. Rules are now built from the data they're given, so the check can rebuild them without the future.
 
 ### Phase 5: The run loop
 
