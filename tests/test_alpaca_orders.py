@@ -53,6 +53,10 @@ class Trading:
         assert filter.nested is True
         return self.answer
 
+    def get_orders(self, filter=None):
+        assert filter.status.value == "open" and filter.nested is True
+        return getattr(self, "open", [])
+
     def cancel_order_by_id(self, oid):
         self.cancelled.append(oid)
 
@@ -260,7 +264,7 @@ def activity(kind, symbol=C50, qty="-1", eid="e1"):
     ("code", "kind"),
     [
         ("OPASN", "assignment"), ("OPEXC", "exercise"), ("OPXRC", "exercise"),
-        ("OPEXP", "expiration"), ("OPTRD", "stock_trade"),
+        ("OPEXP", "expiration"), ("OPTRD", "stock_trade"), ("OPCA", "unknown"), ("OPCSH", "unknown"),
     ],
 )  # fmt: skip
 def test_events(broker, api, code, kind):
@@ -279,8 +283,22 @@ def test_events_read_every_page(broker, api):
     assert api.asked[1][1]["page_token"] == "e99"
 
 
+def test_events_ask_for_every_kind_and_keep_only_options(broker, api):
+    api.pages = [
+        [activity("FILL"), activity("DIV"), activity("OPXRC", eid="x"), activity("OPCA", eid="c")]
+    ]
+    found = broker.activities(date(2026, 11, 30))
+    assert [(e.id, e.kind) for e in found] == [("x", "exercise"), ("c", "unknown")]
+    assert "activity_types" not in api.asked[0][1]
+
+
+def test_open_orders(broker, api):
+    api.open = [placed(), placed(client_order_id="P-2026-11-30-002")]
+    assert [o.client_order_id for o in broker.open_orders()] == [PID, "P-2026-11-30-002"]
+
+
 @pytest.mark.parametrize(
-    "bad", [activity("SOMETHING"), activity("OPEXP", qty="half"), activity("OPEXP", qty="0.5"), {"id": "x"}]
+    "bad", [activity("OPEXP", qty="half"), activity("OPEXP", qty="0.5"), {"id": "x", "activity_type": "OPEXP"}]
 )  # fmt: skip
 def test_a_strange_event_is_an_error(broker, api, bad):
     api.pages = [[bad]]

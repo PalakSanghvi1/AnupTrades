@@ -42,14 +42,19 @@ class FakeBroker:
         self.quotes = {"50": ("1.95", "2.00"), "55": ("0.95", "1.00")}
         self.behavior = "fill"
         self.sent, self.orders, self.held, self.acts, self.cancelled = [], {}, {}, [], []
+        self.previous_close = None
+        self.looked_since = []
+        self.stray_orders = []
 
     # reading
     def clock(self):
-        return Clock(at=self.now, is_open=self.is_open, next_open=self.now, next_close=self.now)
+        later = self.now + timedelta(hours=5)
+        return Clock(at=self.now, is_open=self.is_open, next_open=later, next_close=later)
 
     def account(self):
         return Account(kind="paper", equity=self.equity, cash=self.equity,
-                       options_buying_power=self.equity, options_level=3, can_trade=True)  # fmt: skip
+                       options_buying_power=self.equity, options_level=3, can_trade=True,
+                       previous_close=self.previous_close)  # fmt: skip
 
     def positions(self):
         return [
@@ -132,7 +137,12 @@ class FakeBroker:
                 self.end(cid, "cancelled")
 
     def activities(self, since):
+        self.looked_since.append(since)
         return self.acts
+
+    def open_orders(self):
+        working = [o for _, o in self.orders.values() if o.status in ("working", "partial")]
+        return working + self.stray_orders
 
 
 class Companies:
@@ -637,7 +647,8 @@ def test_a_broker_failure_stops_everything_and_changes_nothing(rig):
 
 
 def event(kind, symbol=CALL50, qty=-1, eid="e1"):
-    return Event(id=eid, at=START, kind=kind, symbol=symbol, qty=qty)
+    # Alpaca dates these by day, after the fills they follow.
+    return Event(id=eid, at=START + timedelta(days=1), kind=kind, symbol=symbol, qty=qty)
 
 
 def test_expiration_removes_the_position(rig):
@@ -878,3 +889,197 @@ def test_an_impossible_strike_is_an_error():
     leg = Leg(side="buy", type="call", strike=D("50.00001"), expiry=EXPIRY, qty=1)
     with pytest.raises(LedgerError):
         occ_symbol("AAPL", leg)
+
+
+# --- found by the Codex review, 2026-11-25 ----------------------------------------------
+
+
+def test_a_proposal_edited_after_it_filled_stops_everything(rig):
+    pid = opened(rig)
+    legs = [{"side": "buy", "type": "call", "strike": 55, "expiry": "2026-12-31", "qty": 1}]
+    rig.write(pid, legs=legs)
+    with pytest.raises(LedgerError, match="changed"):
+        rig.ledger.open_trades()
+    with pytest.raises(LedgerError, match="changed"):  # anything that weighs risk stops
+        rig.ex.propose(rig.write("P-2026-11-30-002"))
+
+
+def test_an_uncovered_leg_left_behind_has_no_loss_limit(rig):
+    pid = rig.spread()
+    rig.ex.propose(pid)
+    rig.ex.execute()
+    rig.broker.held = {CALL55: -1}
+    rig.broker.acts = [event("expiration", CALL50, -1)]
+    rig.ex.reconcile()
+    (t,) = rig.ledger.open_trades()
+    assert t.max_loss == D("Infinity")
+
+
+def test_two_closes_cannot_spend_the_same_contracts(rig):
+    opened(rig)
+    rig.later(days=1)
+    assert rig.ex.propose(rig.close()).allowed
+    second = rig.close("P-2026-12-01-002")
+    assert "closes_a_trade" in rig.ex.propose(second).failures
+
+
+def test_closing_more_than_was_opened_is_noticed(rig):
+    pid = opened(rig)
+    cid = rig.close()
+    rig.ledger.move(
+        cid, State.VALIDATED, by="t", at=START, proposal_hash=rig.ledger.load_proposal(cid)[1]
+    )
+    from trader.models import Fill
+
+    rig.ledger.add_fill(Fill(proposal_id=cid, broker_order_id="B2", at=START, symbol=CALL50,
+                             side="sell", qty=2, price=D(2), pessimistic_price=D(2)))  # fmt: skip
+    with pytest.raises(LedgerError, match="more"):
+        rig.ledger.open_trades()
+    assert pid
+
+
+def test_a_filled_spread_missing_a_leg_halts(rig):
+    rig.broker.behavior = "work"
+    pid = rig.spread()
+    rig.ex.propose(pid)
+    rig.ex.execute()
+    ticket, order = rig.broker.orders[pid]
+    legs = [
+        LegFill(symbol=CALL50, side="buy", qty=1, avg_price=D("1.98")),
+        LegFill(symbol=CALL55, side="sell", qty=0, avg_price=None),
+    ]
+    rig.broker.orders[pid] = (ticket, order.model_copy(update={"status": "filled", "legs": legs}))
+    rig.ex.reconcile()
+    assert "don't match the proposal" in rig.halts.active()
+    assert rig.ledger.fills() == []
+    assert rig.state_of(pid) is State.SUBMITTED
+
+
+def test_checks_that_go_stale_before_sending_expire(rig):
+    pid = rig.write()
+    rig.ex.propose(pid)
+    fetch = rig.broker.chain
+
+    def slow(*a):
+        found = fetch(*a)
+        rig.broker.now += timedelta(seconds=61)  # the quotes age while the rest is gathered
+        return found
+
+    rig.broker.chain = slow
+    rig.ex.execute()
+    assert rig.broker.sent == []
+    assert rig.state_of(pid) is State.EXPIRED
+
+
+def test_nothing_is_sent_in_the_last_minutes_before_the_close(rig):
+    pid = rig.write()
+    rig.ex.propose(pid)
+    rig.broker.clock = lambda: Clock(
+        at=rig.broker.now, is_open=True, next_open=rig.broker.now,
+        next_close=rig.broker.now + timedelta(minutes=4),
+    )  # fmt: skip
+    rig.ex.execute()
+    assert rig.broker.sent == []
+    assert "close" in rig.ledger.history(pid)[-1].reason
+
+
+def test_a_halt_set_while_checking_stops_the_send(rig):
+    pid = rig.write()
+    rig.ex.propose(pid)
+    fetch = rig.broker.chain
+
+    def halting(*a):
+        rig.halts.set("manual", "stop now", by="owner", at=START)
+        return fetch(*a)
+
+    rig.broker.chain = halting
+    rig.ex.execute()
+    assert rig.broker.sent == []
+
+
+def test_automatic_halts_cancel_waiting_entries(rig):
+    rig.broker.behavior = "work"
+    pid = rig.write()
+    rig.ex.propose(pid)
+    rig.ex.execute()
+    rig.broker.held = {CALL55: 1}
+    rig.ex.reconcile()
+    assert rig.halts.active()
+    assert rig.broker.cancelled == ["B1"]
+    assert rig.state_of(pid) is State.CANCELLED
+
+
+def test_assignment_halts_even_if_recording_it_fails(rig, monkeypatch):
+    pid = rig.spread()
+    rig.ex.propose(pid)
+    rig.ex.execute()
+    rig.broker.acts = [event("assignment", CALL55, 1, "a1")]
+
+    def broken(e):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(rig.ledger, "add_event", broken)
+    with pytest.raises(OSError):
+        rig.ex.reconcile()
+    assert "assign" in rig.halts.active()
+
+
+def test_fills_and_events_are_applied_in_order(rig):
+    from trader.models import Fill
+
+    def fill(side, day):
+        return Fill(proposal_id="P-2026-11-30-001", broker_order_id="B", symbol=CALL55, side=side,
+                    qty=1, price=D(1), pessimistic_price=D(1),
+                    at=datetime(2026, 12, day, 15, tzinfo=UTC))  # fmt: skip
+
+    rig.ledger.add_fill(fill("sell", 1))
+    rig.ledger.add_fill(fill("buy", 3))
+    rig.ledger.add_event(Event(id="a", at=datetime(2026, 12, 2, 5, tzinfo=UTC), kind="assignment",
+                               symbol=CALL55, qty=1))  # fmt: skip
+    assert rig.ledger.expected_positions() == {CALL55: 1}
+
+
+def test_a_loss_since_the_last_close_counts_even_without_a_snapshot_then(rig):
+    led = rig.ledger
+    led.add_snapshot(datetime(2026, 12, 1, 15, tzinfo=UTC), D(2400), D(0))  # Tuesday morning
+    led.add_snapshot(datetime(2026, 12, 2, 15, tzinfo=UTC), D(2420), D(0), previous_close=D(2500))
+    assert led.day_start_equity(date(2026, 12, 2)) == 2500
+    assert led.week_start_equity(date(2026, 12, 2)) == 2500
+
+
+def test_a_partly_filled_entry_counts_once(rig):
+    rig.broker.behavior = "work"
+    legs = [{"side": "buy", "type": "call", "strike": 50, "expiry": "2026-12-31", "qty": 2}]
+    pid = rig.write(legs=legs, plain_summary={"max_loss_usd": 400, "max_gain_usd": None, "breakeven": 52, "needs": "n"})  # fmt: skip
+    rig.ex.propose(pid)
+    rig.ex.execute()
+    rig.broker.fill(pid, 1)
+    rig.ex.reconcile()
+    (held,) = rig.ledger.open_trades()
+    (waiting,) = rig.ledger.working_trades()
+    assert held.max_loss == D("198")
+    assert waiting.max_loss == D("200")  # only the half still waiting
+    assert waiting.counts_as_position is False
+
+
+def test_an_order_at_the_broker_we_dont_know_about_halts(rig):
+    from trader.models import BrokerOrder
+
+    rig.broker.stray_orders = [
+        BrokerOrder(client_order_id="someone-else", broker_order_id="X", status="working", legs=[])
+    ]
+    rig.ex.reconcile()
+    assert "don't know about" in rig.halts.active()
+
+
+def test_activity_is_looked_up_from_a_week_before_the_first_fill(rig):
+    opened(rig)
+    rig.ex.reconcile()
+    assert rig.broker.looked_since[-1] == date(2026, 11, 23)
+
+
+def test_an_unrecognized_option_event_halts(rig):
+    opened(rig)
+    rig.broker.acts = [event("unknown", CALL50, 1, "c1")]
+    rig.ex.reconcile()
+    assert "recognize" in rig.halts.active()

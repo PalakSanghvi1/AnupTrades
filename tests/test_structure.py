@@ -157,3 +157,16 @@ def brute_force_worst(legs, price, credit):
 def test_the_max_loss_matches_every_possible_stock_price(strategy, legs, price):
     r = analyze(Strategy(strategy), legs, D(price))
     assert r.max_loss == brute_force_worst(legs, D(price), r.is_credit)
+
+
+def test_a_lopsided_condor_only_has_the_breakevens_that_exist():
+    """A $1-wide put side with a $2 credit can't lose, so there is no lower breakeven."""
+    legs = [
+        leg("buy", "put", 45),
+        leg("sell", "put", 46),
+        leg("sell", "call", 55),
+        leg("buy", "call", 60),
+    ]
+    r = analyze(Strategy("iron_condor"), legs, D("2.00"))
+    assert r.max_loss == 300
+    assert r.breakevens == [D("57.00")]

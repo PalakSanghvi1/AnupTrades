@@ -194,6 +194,7 @@ class AccountSnapshot(_Model):
     equity: Annotated[Money, Field(ge=0)]
     cash: Money
     high_water_mark: Annotated[Money, Field(gt=0)]
+    previous_close: Money | None = None  # the broker's equity at the last close
 
     @model_validator(mode="after")
     def _mark_is_the_high(self) -> Self:
@@ -224,6 +225,7 @@ class Account(_Model):
     options_buying_power: Money
     options_level: Annotated[int, Field(ge=0)]
     can_trade: bool
+    previous_close: Money | None = None  # equity at the last close, from the broker
 
 
 class Quote(_Model):
@@ -331,6 +333,7 @@ class Event(_Model):
 
     id: Text
     at: AwareDatetime
-    kind: Literal["assignment", "exercise", "expiration", "stock_trade"]
+    # "unknown" is an option event we don't recognize. It halts trading.
+    kind: Literal["assignment", "exercise", "expiration", "stock_trade", "unknown"]
     symbol: Text
     qty: int  # as the broker reports it

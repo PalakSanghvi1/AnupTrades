@@ -95,6 +95,7 @@ def context(**changes):
         halt=None, contracts=contracts, average_volume=1_000_000,
         earnings=CompanyFacts(symbol="AAPL", next_earnings=date(2027, 1, 27)),
         trading_days=DAYS, open_trades=[], working_trades=[], stock_value={}, entries_today=0,
+        closing={},
         day_start_equity=D(10000), week_start_equity=D(10000), high_water_mark=D(10000),
     )  # fmt: skip
     return Context(**{**base, **changes})
@@ -529,3 +530,31 @@ def test_every_numeric_limit_in_the_config_is_used_by_a_rule():
         for name in type(getattr(CONFIG.risk, section)).model_fields:
             stem = name.removesuffix("_pct").removesuffix("_usd")
             assert stem in source, f"no rule uses {section}.{name}"
+
+
+# --- found by the Codex review, 2026-11-25 ----------------------------------------------
+
+
+def test_a_close_counts_other_closes_already_in_progress():
+    held = holding()
+    assert failures(close(), dataclasses.replace(held, closing={"P-2026-11-20-001": 0})) == set()
+    busy = dataclasses.replace(held, closing={"P-2026-11-20-001": 1})
+    assert "closes_a_trade" in failures(close(), busy)
+
+
+def test_stock_counts_toward_total_risk():
+    c = context(stock_value={"MSFT": D(1800)})
+    assert failures(proposal(), c) == set()  # 1,800 + 200 = 2,000
+    c = context(stock_value={"MSFT": D("1800.01")})
+    assert failures(proposal(), c) == {"max_total_risk"}
+
+
+def test_an_unlimited_risk_blocks_new_trades():
+    c = context(open_trades=[trade(max_loss="Infinity")])
+    assert "max_total_risk" in failures(proposal(), c)
+
+
+def test_the_rest_of_a_partly_filled_order_is_not_a_second_position():
+    rest = dataclasses.replace(trade(underlying="NVDA", max_loss="100"), counts_as_position=False)
+    c = context(open_trades=opened(4), working_trades=[rest])
+    assert "max_open_positions" not in failures(proposal(), c)

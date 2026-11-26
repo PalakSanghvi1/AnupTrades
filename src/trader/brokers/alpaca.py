@@ -132,6 +132,7 @@ class AlpacaPaper:
                 options_buying_power=_money(a.options_buying_power),
                 options_level=int(a.options_trading_level),
                 can_trade=can_trade,
+                previous_close=None if a.last_equity is None else _money(a.last_equity),
             )
 
         number, account = self._ask("the account", read)

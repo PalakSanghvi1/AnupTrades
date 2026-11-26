@@ -98,10 +98,14 @@ def _iron_condor(legs: Sequence[Leg], price: Decimal) -> Structure:
     call_low, call_high = one("sell", "call"), one("buy", "call")
     ordered = put_low.strike < put_high.strike < call_low.strike < call_high.strike
     _check(ordered, "the strikes must run: bought put, sold put, sold call, bought call")
-    width = max(put_high.strike - put_low.strike, call_high.strike - call_low.strike)
+    put_width = put_high.strike - put_low.strike
+    call_width = call_high.strike - call_low.strike
+    width = max(put_width, call_width)
     _check(price < width, "receiving the full width or more isn't a real price")
     scale = SHARES * qty
-    breakevens = [put_high.strike - price, call_low.strike + price]
+    # A side whose width is no more than the credit can't lose, so it has no breakeven.
+    breakevens = [put_high.strike - price] if price < put_width else []
+    breakevens += [call_low.strike + price] if price < call_width else []
     return Structure((width - price) * scale, price * scale, breakevens, True)
 
 

@@ -123,6 +123,14 @@ class Ledger:
             raise LedgerError(f"{path.name} contains a proposal with a different id")
         return p, hashlib.sha256(data).hexdigest()
 
+    def checked_proposal(self, proposal_id: str) -> Proposal:
+        """A proposal the record relies on. It must be exactly the file that was checked."""
+        p, fingerprint = self.load_proposal(proposal_id)
+        checked = [r.proposal_hash for r in self.history(proposal_id) if r.proposal_hash]
+        if checked[-1:] != [fingerprint]:
+            raise LedgerError(f"{proposal_id}'s file has changed since it was checked")
+        return p
+
     # --- states -------------------------------------------------------------------------
 
     def states(self) -> dict[str, State]:
@@ -164,17 +172,20 @@ class Ledger:
     # --- what we should be holding ------------------------------------------------------
 
     def expected_positions(self) -> dict[str, int]:
+        """Apply fills and events in the order they happened. Events come first on a tie."""
+        steps: list[tuple[datetime, int, Fill | Event]] = [(f.at, 1, f) for f in self.fills()]
+        steps += [(e.at, 0, e) for e in self.events()]
         held: dict[str, int] = {}
-        for f in self.fills():
-            held[f.symbol] = held.get(f.symbol, 0) + (f.qty if f.side == "buy" else -f.qty)
-        for e in self.events():
-            before = held.get(e.symbol, 0)
-            if e.kind == "stock_trade":
-                held[e.symbol] = before + e.qty
-            else:
+        for _, _, step in sorted(steps, key=lambda x: (x[0], x[1])):
+            before = held.get(step.symbol, 0)
+            if isinstance(step, Fill):
+                held[step.symbol] = before + (step.qty if step.side == "buy" else -step.qty)
+            elif step.kind == "stock_trade":
+                held[step.symbol] = before + step.qty
+            elif step.kind != "unknown":
                 # Assignment, exercise and expiration always move a position toward zero.
-                gone = min(abs(e.qty), abs(before))
-                held[e.symbol] = before - gone if before > 0 else before + gone
+                gone = min(abs(step.qty), abs(before))
+                held[step.symbol] = before - gone if before > 0 else before + gone
         return {s: q for s, q in held.items() if q}
 
     def open_trades(self) -> list[OpenTrade]:
@@ -183,11 +194,11 @@ class Ledger:
         by_proposal: dict[str, list[Fill]] = {}
         for f in fills:
             by_proposal.setdefault(f.proposal_id, []).append(f)
-        proposals = {pid: self.load_proposal(pid)[0] for pid in by_proposal}
+        proposals = {pid: self.checked_proposal(pid) for pid in by_proposal}
         # How much of each option has gone through assignment, exercise or expiration.
         gone = {}
         for e in events:
-            if e.kind != "stock_trade":
+            if e.kind not in ("stock_trade", "unknown"):
                 gone[e.symbol] = gone.get(e.symbol, 0) + abs(e.qty)
         out = []
         for pid, own in by_proposal.items():
@@ -213,6 +224,8 @@ class Ledger:
             paid = sum((f.price * f.qty for f in mine), Decimal(0)) / bought
             net += paid if leg.side == "buy" else -paid
             closed = sum(f.qty for f in closing if f.symbol == symbol)
+            if closed > bought:
+                raise LedgerError(f"{p.id} has closed more of {symbol} than it opened")
             used = min(gone.get(symbol, 0), bought - closed)
             gone[symbol] = gone.get(symbol, 0) - used
             remaining = bought - closed - used
@@ -241,36 +254,70 @@ class Ledger:
         try:
             return analyze(p.strategy, left, price).max_loss, planned.is_credit
         except Unclassifiable:
+            if Ledger._uncovered(left):
+                return Decimal("Infinity"), planned.is_credit
             return planned.max_loss, planned.is_credit
 
+    @staticmethod
+    def _uncovered(legs: Sequence[Leg]) -> bool:
+        """Whether more options are sold than bought of any kind and expiry."""
+        net: dict[tuple[str, date], int] = {}
+        for x in legs:
+            key = (x.type, x.expiry)
+            net[key] = net.get(key, 0) + (x.qty if x.side == "buy" else -x.qty)
+        return any(v < 0 for v in net.values())
+
     def working_trades(self) -> list[OpenTrade]:
-        """Orders to open a trade that may still fill, counted in full."""
+        """Orders to open a trade that may still fill. A part-filled one counts only its rest."""
         out = []
+        fills = self.fills()
         for pid, state in self.states().items():
             if state not in WORKING:
                 continue
-            p, _ = self.load_proposal(pid)
+            p = self.checked_proposal(pid)
             if p.action is not Action.OPEN:
                 continue
             s = analyze(p.strategy, p.legs, p.limit_price)
+            first = occ_symbol(p.underlying, p.legs[0])
+            filled = sum(f.qty for f in fills if f.proposal_id == pid and f.symbol == first)
+            total = p.legs[0].qty
+            if filled >= total:
+                continue
             out.append(
                 OpenTrade(
                     id=p.id,
                     strategy=p.strategy,
                     underlying=p.underlying,
-                    legs=p.legs,
+                    legs=[x.model_copy(update={"qty": total - filled}) for x in p.legs],
                     opened_at=self.history(pid)[-1].at,
-                    max_loss=s.max_loss,
+                    max_loss=s.max_loss * (total - filled) / total,
                     is_credit=s.is_credit,
+                    counts_as_position=filled == 0,
                 )
             )
+        return out
+
+    def pending_closes(self, exclude: str) -> dict[str, int]:
+        """Contracts per trade that close orders not yet finished are already handling."""
+        unfinished = {State.VALIDATED, State.AWAITING_APPROVAL, State.APPROVED, *WORKING}
+        fills = self.fills()
+        out: dict[str, int] = {}
+        for pid, state in self.states().items():
+            if pid == exclude or state not in unfinished:
+                continue
+            p = self.checked_proposal(pid)
+            if p.action is not Action.CLOSE or p.closes is None:
+                continue
+            first = occ_symbol(p.underlying, p.legs[0])
+            done = sum(f.qty for f in fills if f.proposal_id == pid and f.symbol == first)
+            out[p.closes] = out.get(p.closes, 0) + p.legs[0].qty - done
         return out
 
     def entries_on(self, day: date) -> int:
         count = 0
         for row in self.orders():
             if row.to_state is State.SUBMITTED and new_york_date(row.at) == day:
-                p, _ = self.load_proposal(row.proposal_id)
+                p = self.checked_proposal(row.proposal_id)
                 count += p.action is Action.OPEN
         return count
 
@@ -281,20 +328,39 @@ class Ledger:
         return rows[-1].high_water_mark if rows else None
 
     def add_snapshot(
-        self, at: datetime, equity: Decimal, cash: Decimal, *, reset_high: bool = False
+        self,
+        at: datetime,
+        equity: Decimal,
+        cash: Decimal,
+        *,
+        reset_high: bool = False,
+        previous_close: Decimal | None = None,
     ) -> AccountSnapshot:
         before = self.high_water_mark()
         high = equity if reset_high or before is None else max(before, equity)
-        row = AccountSnapshot(at=at, equity=equity, cash=cash, high_water_mark=high)
+        row = AccountSnapshot(
+            at=at, equity=equity, cash=cash, high_water_mark=high, previous_close=previous_close
+        )
         self._append("equity.jsonl", row)
         return row
 
     def _start_of(self, first_day: date) -> Decimal | None:
-        """The last equity recorded before a day, or the first recorded since."""
+        """Equity at the start of a period, taking the highest of everything we know about it.
+
+        That is the last equity recorded before the period, and every "previous close" the
+        broker reported during it. The highest is the strictest, so a missed run can't hide a
+        loss.
+        """
         rows = self.snapshots()
-        before = [r for r in rows if new_york_date(r.at) < first_day]
-        if before:
-            return before[-1].equity
+        before = [r.equity for r in rows if new_york_date(r.at) < first_day][-1:]
+        closes = [
+            r.previous_close
+            for r in rows
+            if new_york_date(r.at) >= first_day and r.previous_close is not None
+        ]
+        known = before + closes
+        if known:
+            return max(known)
         return rows[0].equity if rows else None
 
     def day_start_equity(self, today: date) -> Decimal | None:

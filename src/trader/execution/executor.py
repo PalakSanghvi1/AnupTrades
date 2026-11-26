@@ -35,6 +35,10 @@ ID = re.compile(r"P-\d{4}-\d{2}-\d{2}-\d{3}")
 # How long to wait before deciding an order the broker doesn't know about never arrived.
 GIVE_UP = timedelta(minutes=5)
 POLL_SECONDS = 2
+# No order is sent this close to the bell; one could be queued for the next day.
+CUTOFF_BEFORE_CLOSE = timedelta(minutes=5)
+# Assignment and exercise can be reported days after the fill they relate to.
+ACTIVITY_LOOKBACK = timedelta(days=7)
 BY_SETTINGS = "settings: approval not required"
 
 
@@ -118,6 +122,7 @@ class Executor:
             working_trades=self._ledger.working_trades(),
             stock_value=stock_value,
             entries_today=self._ledger.entries_on(today),
+            closing=self._ledger.pending_closes(exclude=p.id),
             day_start_equity=self._ledger.day_start_equity(today),
             week_start_equity=self._ledger.week_start_equity(today),
             high_water_mark=self._ledger.high_water_mark(),
@@ -227,8 +232,28 @@ class Executor:
         verdict = evaluate(p, context)
         if not verdict.allowed:
             return self._expire(proposal_id, verdict.reason or "no rules ran")
+        # Gathering the data takes time. Check again what could have changed meanwhile.
+        if self._halts.active():
+            return None
+        stale = self._gone_stale(p, context)
+        if stale:
+            return self._expire(proposal_id, stale)
         self._send(p, context)
         return Outcome(proposal_id, State.SUBMITTED)
+
+    def _gone_stale(self, p: Proposal, context: Context) -> str | None:
+        now = self._now()
+        limit = self._config.risk.orders.max_quote_age_seconds
+        for leg in p.legs:
+            option = context.find(leg)
+            if option is None or option.quote is None or not option.quote.is_fresh(now, limit):
+                return "a quote went stale before the order could be sent"
+        clock = self._broker.clock()
+        if not clock.is_open:
+            return "the market closed before the order could be sent"
+        if now > clock.next_close - CUTOFF_BEFORE_CLOSE:
+            return "too close to the close to send an order"
+        return None
 
     def _expire(self, proposal_id: str, reason: str) -> Outcome:
         self._ledger.move(proposal_id, State.EXPIRED, by="executor", at=self._now(), reason=reason)
@@ -290,6 +315,8 @@ class Executor:
             option = context.find(leg)
             if option is None or option.quote is None:
                 raise LedgerError(f"no quote to record for {p.id}")
+            if option.symbol != occ_symbol(p.underlying, leg):
+                raise LedgerError(f"the quote for {p.id} is for a different option")
             quote = option.quote
             prices[occ_symbol(p.underlying, leg)] = quote.ask if leg.side == "buy" else quote.bid
         return prices
@@ -340,6 +367,14 @@ class Executor:
 
     def _record_fills(self, proposal_id: str, order: BrokerOrder) -> None:
         """Add only what is new since last time."""
+        p = self._ledger.checked_proposal(proposal_id)
+        expected = {occ_symbol(p.underlying, x) for x in p.legs}
+        reported = {x.symbol for x in order.legs}
+        quantities = {x.qty for x in order.legs}
+        if order.legs and (reported != expected or len(quantities) != 1):
+            raise UnknownFill(f"the broker's legs for {proposal_id} don't match the proposal")
+        if order.status == "filled" and quantities != {p.legs[0].qty}:
+            raise UnknownFill(f"{proposal_id} is filled, but not every leg shows it")
         mine = [f for f in self._ledger.fills() if f.proposal_id == proposal_id]
         worst: Mapping[str, Decimal] = {}
         for row in self._ledger.history(proposal_id):
@@ -389,15 +424,36 @@ class Executor:
                 "mismatch", "our records don't match the broker: " + "; ".join(problems),
                 by="reconcile", at=at,
             )  # fmt: skip
-        if any(e.kind != "expiration" for e in events):
-            what = ", ".join(f"{e.kind} {e.symbol} {e.qty:+}" for e in events)
+        ours = {pid for pid, state in self._ledger.states().items() if state in WORKING}
+        strays = [
+            o.client_order_id for o in self._broker.open_orders() if o.client_order_id not in ours
+        ]
+        if strays:
             self._halts.set(
-                "assignment", f"options were assigned or exercised: {what}", by="reconcile", at=at
-            )
+                "unknown_orders",
+                f"the broker has open orders we don't know about: {', '.join(strays)}",
+                by="reconcile", at=at,
+            )  # fmt: skip
         account = self._broker.account()
-        snapshot = self._ledger.add_snapshot(at, account.equity, account.cash)
+        snapshot = self._ledger.add_snapshot(
+            at, account.equity, account.cash, previous_close=account.previous_close
+        )
         self._check_drawdown(snapshot)
+        if self._halts.active():
+            self._cancel_waiting_entries()
         return Reconciled(problems, events, snapshot)
+
+    def _cancel_waiting_entries(self) -> None:
+        """While halted, an order to open a trade must not fill. Closes are left to finish."""
+        for proposal_id, state in self._ledger.states().items():
+            if state not in WORKING:
+                continue
+            if self._ledger.checked_proposal(proposal_id).action is not Action.OPEN:
+                continue
+            order = self._broker.find_order(proposal_id)
+            if order is not None and order.status in ("working", "partial"):
+                self._broker.cancel(order.broker_order_id)
+        self.sync()
 
     def _check_drawdown(self, s: AccountSnapshot) -> None:
         limit = rules.limit_usd(self._config.risk.account, "max_drawdown_halt", s.high_water_mark)
@@ -414,8 +470,23 @@ class Executor:
         if not fills:
             return []
         known = {e.id for e in self._ledger.events()}
-        since = min(new_york_date(f.at) for f in fills)
+        since = min(new_york_date(f.at) for f in fills) - ACTIVITY_LOOKBACK
         new = [e for e in self._broker.activities(since) if e.id not in known]
+        at = self._now()
+        # The halt is written before the events, so a crash in between still leaves it.
+        odd = [e for e in new if e.kind == "unknown"]
+        if odd:
+            what = ", ".join(f"{e.symbol} {e.qty:+}" for e in odd)
+            self._halts.set(
+                "unknown_event", f"the broker reported option activity we don't recognize: {what}",
+                by="reconcile", at=at,
+            )  # fmt: skip
+        assigned = [e for e in new if e.kind in ("assignment", "exercise", "stock_trade")]
+        if assigned:
+            what = ", ".join(f"{e.kind} {e.symbol} {e.qty:+}" for e in assigned)
+            self._halts.set(
+                "assignment", f"options were assigned or exercised: {what}", by="reconcile", at=at
+            )
         for e in new:
             self._ledger.add_event(e)
         return new

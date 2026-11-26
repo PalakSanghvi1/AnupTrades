@@ -242,7 +242,7 @@ def max_loss_per_trade(p: Proposal, c: Context) -> str | None:
 
 def max_open_positions(p: Proposal, c: Context) -> str | None:
     limit = c.config.risk.portfolio.max_open_positions
-    count = len(at_risk(c))
+    count = sum(t.counts_as_position for t in at_risk(c))
     return (
         None if count + 1 <= limit else f"{count} trades are open or waiting; the limit is {limit}"
     )
@@ -253,7 +253,9 @@ def max_total_risk(p: Proposal, c: Context) -> str | None:
     if s is None:
         return None
     limit = limit_usd(c.config.risk.portfolio, "max_total_risk", c.account.equity)
-    total = sum((t.max_loss for t in at_risk(c)), s.max_loss)
+    # Stock held after an assignment can fall too, so it counts in full.
+    stock = sum(c.stock_value.values(), Decimal(0))
+    total = sum((t.max_loss for t in at_risk(c)), s.max_loss + stock)
     if total <= limit:
         return None
     return f"all trades together could lose {usd(total)}; the limit is {usd(limit)}"
@@ -373,8 +375,9 @@ def closes_a_trade(p: Proposal, c: Context) -> str | None:
     for key, x in closing.items():
         if x.side == held[key].side:
             return "a close must do the opposite of the trade it closes"
-        if x.qty > held[key].qty:
-            return f"only {held[key].qty} are open"
+        free = held[key].qty - c.closing.get(t.id, 0)
+        if x.qty > free:
+            return f"only {free} are open and not already being closed"
     return None
 
 

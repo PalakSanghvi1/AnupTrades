@@ -29,6 +29,7 @@ class Trading:
         self.is_open = True
         self.acct = dict(
             account_number="PA123", status=NS(value="ACTIVE"), equity="10000", cash="9000.5",
+            last_equity="10100",
             options_buying_power="9000", options_trading_level=3, trading_blocked=False,
             account_blocked=False, trade_suspended_by_user=False,
         )  # fmt: skip
@@ -136,6 +137,7 @@ def test_account(fake):
     a = broker(fake).account()
     assert (a.kind, a.equity, a.cash, a.options_level) == ("paper", 10000, Decimal("9000.5"), 3)
     assert a.can_trade
+    assert a.previous_close == Decimal("10100")
 
 
 def test_a_live_looking_account_is_refused(fake):

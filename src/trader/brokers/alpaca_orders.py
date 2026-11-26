@@ -6,8 +6,19 @@ from typing import Any, Literal
 
 import requests
 from alpaca.common.exceptions import APIError
-from alpaca.trading.enums import OrderClass, OrderSide, PositionIntent, TimeInForce
-from alpaca.trading.requests import GetOrderByIdRequest, LimitOrderRequest, OptionLegRequest
+from alpaca.trading.enums import (
+    OrderClass,
+    OrderSide,
+    PositionIntent,
+    QueryOrderStatus,
+    TimeInForce,
+)
+from alpaca.trading.requests import (
+    GetOrderByIdRequest,
+    GetOrdersRequest,
+    LimitOrderRequest,
+    OptionLegRequest,
+)
 
 from trader.brokers.alpaca import NEW_YORK, AlpacaPaper
 from trader.brokers.base import BrokerError, OrderRejected
@@ -29,7 +40,7 @@ STATUSES: dict[str, Status] = {
     **dict.fromkeys(("canceled", "expired", "replaced"), "cancelled"),
     "rejected": "rejected",
 }  # fmt: skip
-EVENTS: dict[str, Literal["assignment", "exercise", "expiration", "stock_trade"]] = {
+EVENTS: dict[str, Literal["assignment", "exercise", "expiration", "stock_trade", "unknown"]] = {
     "OPASN": "assignment",
     # Alpaca's pages use both codes for exercise.
     "OPEXC": "exercise",
@@ -163,6 +174,15 @@ class AlpacaPaperTrading(AlpacaPaper):
             ],
         )
 
+    def open_orders(self) -> list[BrokerOrder]:
+        def read() -> list[BrokerOrder]:
+            orders = self._trading.get_orders(
+                filter=GetOrdersRequest(status=QueryOrderStatus.OPEN, nested=True, limit=500)
+            )
+            return [self._order(o, o.client_order_id) for o in orders]
+
+        return self._ask("open orders", read)
+
     def cancel(self, broker_order_id: str) -> None:
         self._ask("the cancellation", lambda: self._trading.cancel_order_by_id(broker_order_id))
 
@@ -172,14 +192,16 @@ class AlpacaPaperTrading(AlpacaPaper):
     def _activities(self, since: date) -> list[Event]:
         found: list[Event] = []
         params: dict[str, Any] = {
-            "activity_types": "OPASN,OPEXC,OPEXP,OPTRD",
             "after": since.isoformat(),
             "direction": "asc",
             "page_size": PAGE,
         }
         for _ in range(MAX_PAGES):
             page = self._trading.get("/account/activities", dict(params))
-            found += [self._event(x) for x in page]
+            # Asked for unfiltered, because the exercise code differs between Alpaca's pages.
+            found += [
+                self._event(x) for x in page if str(x.get("activity_type", "")).startswith("OP")
+            ]
             if len(page) < PAGE:
                 return found
             params["page_token"] = page[-1]["id"]
@@ -191,7 +213,7 @@ class AlpacaPaperTrading(AlpacaPaper):
         return Event(
             id=x["id"],
             at=datetime(day.year, day.month, day.day, tzinfo=NEW_YORK),
-            kind=EVENTS[x["activity_type"]],
+            kind=EVENTS.get(x["activity_type"], "unknown"),
             symbol=x["symbol"],
             qty=_whole(x["qty"]),
         )

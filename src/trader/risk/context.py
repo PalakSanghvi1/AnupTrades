@@ -22,8 +22,9 @@ class OpenTrade:
     underlying: str
     legs: Sequence[Leg]  # as opened, with the quantity still open
     opened_at: datetime
-    max_loss: Decimal  # dollars still at risk
+    max_loss: Decimal  # dollars still at risk; Infinity if a sold option is uncovered
     is_credit: bool
+    counts_as_position: bool = True  # False for the unfilled rest of a part-filled order
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class Context:
     working_trades: Sequence[OpenTrade]
     stock_value: Mapping[str, Decimal]  # dollars of stock held, by ticker
     entries_today: int
+    closing: Mapping[str, int]  # trade id -> contracts other closes are already handling
     day_start_equity: Decimal | None
     week_start_equity: Decimal | None
     high_water_mark: Decimal | None

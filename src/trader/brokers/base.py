@@ -62,6 +62,10 @@ class TradingBroker(Broker, Protocol):
 
     def cancel(self, broker_order_id: str) -> None: ...
 
+    def open_orders(self) -> list[BrokerOrder]:
+        """Every order at the broker that could still fill, whoever sent it."""
+        ...
+
     def activities(self, since: date) -> list[Event]:
         """Assignments, exercises, expirations and the stock trades they cause."""
         ...
