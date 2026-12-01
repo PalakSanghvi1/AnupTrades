@@ -159,6 +159,19 @@ Rules:
   less.
 - **Limits:** the 50 stocks were chosen in November 2026, so conclusions apply to these 50 only.
   A trade at the average price isn't a guaranteed fill.
+- **Changes on 2026-12-01, after a review and before any H-003 or H-008 result:**
+  - The option is the nearest of the three strikes closest to the stock's price that traded at
+    least 100 contracts on Monday. The contract list includes strikes added later, which had no
+    volume that day.
+  - Stock volume is counted in shares as traded, not adjusted for later splits.
+  - A stock that splits during the hold is left out that week; the option's price can't be
+    followed across a split.
+  - Implied volatility uses only the 3:30-4:00 PM prints. No fill uses a print at or after 4 PM.
+  - Exits never use prices from after the period. If it ends before a trade, the outcome is
+    unknown and the trade isn't taken.
+  - Random runs pick from the candidates the idea ranked, so an idea that leaves some out (for
+    example, those with no implied volatility) is compared fairly.
+  - Every Monday needs room for a 10-day hold inside the period, so all ideas use the same weeks.
 
 ## Not being tested, and why
 

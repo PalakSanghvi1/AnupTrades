@@ -237,9 +237,8 @@ def build(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str],
 
     Exits never use a price after `end` (default: the last day there are prices for).
     """
-    calendar = store.trading_days("SPY")
-    if end is not None:
-        calendar = [d for d in calendar if d <= end]
+    every_day = store.trading_days("SPY")
+    calendar = [d for d in every_day if end is None or d <= end]
     index = {d: i for i, d in enumerate(calendar)}
     longest = max(s.holds)
     rows: list[Row] = []
@@ -260,7 +259,7 @@ def build(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str],
         picked = {k[0]: (k[1].symbol, k[1].kind, k[2]) for k in known}
         entry_bars = data.option_minutes(liquid, entry_day)
         planned = {h: calendar[i + 1 + h] for h in s.holds}
-        exits = _exits(data, calendar, index, liquid, picked, planned, s)
+        exits = _exits(data, calendar, every_day, index, liquid, picked, planned, s)
         for contract, candidate, listed in known:
             rows.append(
                 Row(
@@ -296,9 +295,20 @@ class LookAheadError(Exception):
     """Something after Monday's close leaked into what a rule sees."""
 
 
-def _exits(data: WeeklyData, calendar: Sequence[date], index: Mapping[date, int],
-           contracts: Sequence[str], picked: Mapping[str, tuple[str, Kind, Listed]],
-           planned: Mapping[int, date], s: Settings) -> dict[int, dict[str, Exit]]:  # fmt: skip
+def _cut_short(day: date, last_needed: date, calendar: Sequence[date],
+               every_day: Sequence[date]) -> bool:  # fmt: skip
+    """Whether the period ended on `day` while the option could still have traded."""
+    if day != calendar[-1]:
+        return False
+    if every_day[-1] < last_needed:
+        return True  # prices stop before the last useful day, so nobody can tell
+    return any(day < d <= last_needed for d in every_day)
+
+
+def _exits(data: WeeklyData, calendar: Sequence[date], every_day: Sequence[date],
+           index: Mapping[date, int], contracts: Sequence[str],
+           picked: Mapping[str, tuple[str, Kind, Listed]], planned: Mapping[int, date],
+           s: Settings) -> dict[int, dict[str, Exit]]:  # fmt: skip
     """For each hold: (price, day, late). Walks forward if nothing trades; worthless if nothing
     trades before expiry; unknown (None) if the calendar ends first."""
     out: dict[int, dict[str, Exit]] = {}
@@ -318,9 +328,9 @@ def _exits(data: WeeklyData, calendar: Sequence[date], index: Mapping[date, int]
                     found[c] = (price, first_day, first_day > min(day, latest[c]))
                     del waiting[c]
                 elif first_day >= latest[c]:
-                    cut_short = first_day == calendar[-1] and first_day < last_needed[c]
                     # Never traded again before expiry: worthless. Or the period ended first.
-                    found[c] = (None if cut_short else 0.0, first_day, True)
+                    unknown = _cut_short(first_day, last_needed[c], calendar, every_day)
+                    found[c] = (None if unknown else 0.0, first_day, True)
                     del waiting[c]
                 else:
                     waiting[c] = calendar[index[first_day] + 1]
@@ -399,31 +409,38 @@ class SimResult:
         return sum(t.late for t in self.trades) / n if n else 0
 
 
-def _fill(rows: Sequence[Row], s: SimSettings, held: list[Trade], limit: int | None) -> list[Trade]:
-    """Take rows in order while the owner's limits allow."""
+def _fill(rows: Sequence[Row], s: SimSettings, held: list[Trade],
+          limit: int | None) -> tuple[list[Trade], int]:  # fmt: skip
+    """Take rows in order while the owner's limits allow. Returns the scored trades and how many
+    slots were used: a trade whose exit is unknown still takes its slot, as it would have on
+    Tuesday, but isn't scored."""
     if not rows:
-        return []
+        return [], 0
     entry_day = rows[0].entry_day
     open_now = [t for t in held if t.row.entry_day <= entry_day < t.row.exit_days[s.hold]]
     room = min(s.entries_per_day, s.max_open - len(open_now))
     if limit is not None:
         room = min(room, limit)
     taken: list[Trade] = []
+    used = 0
     busy = {t.row.candidate.symbol for t in open_now}
     gap = s.gap_pct / 200
     for r in rows:
-        if len(taken) >= room:
+        if used >= room:
             break
-        got = r.exits[s.hold]
-        if r.entry is None or got is None or r.candidate.symbol in busy:
+        if r.entry is None or r.candidate.symbol in busy:
             continue
         paid = r.entry * (1 + gap)
         if paid * SHARES > s.max_loss_usd:
             continue
-        taken.append(Trade(r, paid, got * (1 - gap), r.late[s.hold]))
+        got = r.exits[s.hold]
+        trade = Trade(r, paid, (got or 0.0) * (1 - gap), r.late[s.hold])
+        held.append(trade)
+        if got is not None:
+            taken.append(trade)
+        used += 1
         busy.add(r.candidate.symbol)
-    held += taken
-    return taken
+    return taken, used
 
 
 def simulate(rows: Sequence[Row], rank: Ranker, s: SimSettings, seed: int = 0) -> SimResult:
@@ -444,9 +461,9 @@ def simulate(rows: Sequence[Row], rank: Ranker, s: SimSettings, seed: int = 0) -
         order = rank([r.candidate for r in week])
         ranked = [lookup[(c.symbol, c.kind)] for c in order if (c.symbol, c.kind) in lookup]
         pools[monday] = ranked
-        taken = _fill(ranked, s, held, None)
+        taken, used = _fill(ranked, s, held, None)
         result.trades += taken
-        counts[monday] = len(taken)
+        counts[monday] = used
         result.weeks += bool(taken)
     rng = random.Random(seed)  # noqa: S311  # not for security
     for _ in range(s.runs):
@@ -455,7 +472,7 @@ def simulate(rows: Sequence[Row], rank: Ranker, s: SimSettings, seed: int = 0) -
         for monday in sorted(by_week):
             week = list(pools[monday])
             rng.shuffle(week)
-            mine += _fill(week, s, book, counts.get(monday, 0))
+            mine += _fill(week, s, book, counts.get(monday, 0))[0]
         result.control_means.append(statistics.fmean(t.pct for t in mine) if mine else float("nan"))
     return result
 

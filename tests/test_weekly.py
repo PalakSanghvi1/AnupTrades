@@ -504,3 +504,33 @@ def test_random_runs_choose_only_among_what_the_rule_ranked():
 
     r = weekly.simulate(rows, only_one, weekly.SimSettings(hold=5, runs=20))
     assert r.trades and all(m == pytest.approx(r.mean) for m in r.control_means)
+
+
+def test_a_trade_with_an_unknown_exit_still_takes_its_slot():
+    rows = build(s=weekly.Settings(holds=(5,), kinds=("call",)))
+    monday = rows[0].monday
+    first = min((r for r in rows if r.monday == monday), key=lambda r: r.candidate.symbol)
+    rows = [replace(r, exits={5: None}) if r is first else r for r in rows]
+
+    def by_name(candidates):
+        return sorted(candidates, key=lambda c: c.symbol)
+
+    r = weekly.simulate(rows, by_name, weekly.SimSettings(hold=5, entries_per_day=1, runs=1))
+    assert monday not in {t.row.monday for t in r.trades}  # the runner-up wasn't bought
+
+
+@pytest.mark.parametrize("holiday", [True, False])
+def test_a_period_ending_just_before_a_holiday_still_knows_a_worthless_option(holiday):
+    s = weekly.Settings(holds=(5,), kinds=("call",))
+    monday = weekly.decision_days(DAYS, DAYS[40], DAYS[60])[0]
+    entry = DAYS[DAYS.index(monday) + 1]
+    last_needed = entry + timedelta(days=27)  # the made-up options expire 28 days after entry
+    end = max(d for d in DAYS if d <= last_needed - timedelta(days=4))
+    store = Store({
+        sym: [b for b in STORE.upto(sym, DAYS[-1])
+              if not (holiday and sym == "SPY" and end < b.day <= last_needed)]
+        for sym in [*SYMBOLS, "SPY"]
+    })  # fmt: skip
+    after = {d for d in DAYS if d > entry}
+    rows = weekly.build(store, store, FakeData(gaps=after), SYMBOLS, [monday], s, end=end)
+    assert rows and all(r.exits[5] == (0.0 if holiday else None) for r in rows)
