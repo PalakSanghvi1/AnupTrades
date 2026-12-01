@@ -389,12 +389,14 @@ Done 2026-11-25. Carried forward:
 ### Phase 2: Read path
 
 - [x] Broker interface in `brokers/base.py`; Alpaca adapter for account, positions, clock, quotes, option chains.
-- [ ] Data modules: news, earnings calendar, fundamentals and estimates. Compare providers on current price and coverage, recommend one to the owner, and list the monthly cost before subscribing to anything.
+- [x] Data modules: news, earnings calendar, fundamentals and estimates. Compare providers on current price and coverage, recommend one to the owner, and list the monthly cost before subscribing to anything.
 - [x] `trader status`, `trader quote`, `trader chain`, `trader screen` with the liquidity filter.
 
 *Done when:* the owner can run each command against the paper account and read the output.
 
 Status 2026-11-25: every command was run against the paper account during market hours. The owner chose Finnhub Free ($0) for earnings dates; news comes from Alpaca. **Still open in the data-modules item:** company fundamentals.
+
+Status 2026-12-01: company figures come from Finnhub Free too ($0), through `trader company TICKER`: size, P/E, growth, margins, debt, the last four quarters' earnings against estimates, and analyst ratings. Checked with the real key: estimates beyond the next quarter (`eps-estimate`, `revenue-estimate`) need a paid plan, and the earnings calendar has no past dates, so it can't supply past earnings dates for the history tests. The next quarter's estimate comes with the earnings date. Finnhub's quarter dates are rough labels (NVIDIA's quarter that ended in October 2026 is labelled 2026-12-31), so reports use the company's fiscal quarter instead.
 
 Finnhub Free, checked with a real key on 2026-11-25: 60 calls a minute; earnings calendar works at least 90 days ahead by company; price targets and ETF holdings are refused. A market-wide calendar request is capped at 1,500 rows, so use one company at a time. The screen ran on all 50 stocks in 76 seconds and 30 passed.
 

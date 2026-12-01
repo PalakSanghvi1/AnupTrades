@@ -48,6 +48,6 @@ uv run trader check-config     # validate config/ and show the active limits
 uv run trader backtest H-003 --period explore   # run a written-down idea on past prices (logged first)
 ```
 
-Read-only, using the paper account: `trader status`, `quote`, `chain`, `screen`, `news`.
+Read-only, using the paper account: `trader status`, `quote`, `chain`, `screen`, `news`, `company`.
 Trading (paper only): `trader propose`, `approve`, `decline`, `execute`, `reconcile`, `proposals`, `halt`.
 Owner only, never run by Claude: `trader resume`.

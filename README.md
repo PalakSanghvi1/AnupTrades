@@ -56,6 +56,7 @@ a live trade.
 | `uv run trader screen` | Which stocks on your list pass your rules today (takes about a minute) |
 | `uv run trader screen --sector energy` | The same for one sector |
 | `uv run trader news AMZN` | Recent headlines |
+| `uv run trader company NVDA` | Company figures, its last four earnings reports, analyst ratings |
 | `uv run trader proposals` | Proposals in progress (`--all` for finished ones too) |
 | `uv run trader propose ID` | Checks a proposal against every rule. Sends nothing |
 | `uv run trader approve ID` / `decline ID` | Your decision, when approval is switched on |

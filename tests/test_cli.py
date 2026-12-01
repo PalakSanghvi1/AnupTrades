@@ -339,3 +339,33 @@ def test_no_news(broker, capsys):
     broker.headlines = []
     cli.main(["news", "SPY"])
     assert "No news found" in capsys.readouterr().out
+
+
+def test_company_shows_figures_in_plain_words(monkeypatch, capsys):
+    from decimal import Decimal
+
+    from trader.data.company import Analysts, CompanyFacts, Fundamentals, Surprise
+
+    class Companies:
+        def fundamentals(self, symbol):
+            return Fundamentals(
+                symbol=symbol, name="Apple Inc.\x1b[2J", industry="Technology",
+                market_cap_musd=Decimal("5144392"), pe=Decimal("38.9"),
+                surprises=(Surprise(label=date(2026, 9, 30), fiscal_year=2026, fiscal_quarter=4,
+                                    expected=Decimal("2.03"), actual=Decimal("2.10")),),
+                analysts=Analysts(month=date(2026, 11, 1), strong_buy=11, buy=19, hold=15,
+                                  sell=3, strong_sell=1),
+            )  # fmt: skip
+
+        def facts(self, symbol):
+            return CompanyFacts(symbol=symbol)
+
+    monkeypatch.setattr(cli, "connect_companies", Companies)
+    assert cli.main(["company", "aapl"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Outside content" in out
+    assert "\x1b" not in out  # control characters from outside are removed
+    assert "$5.14 trillion" in out and "P/E 38.9" in out and "beta not known" in out
+    assert "fiscal Q4 2026: $2.10 against $2.03 (+3.4%)" in out
+    assert "Next earnings: not known, so no new trade is allowed" in out
+    assert "11 strong buy, 19 buy, 15 hold" in out

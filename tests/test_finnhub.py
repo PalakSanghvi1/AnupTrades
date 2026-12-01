@@ -135,3 +135,114 @@ def test_an_error_is_not_remembered():
             f.facts("AAPL")
     s.status, s.rows = 200, [row()]
     assert f.facts("AAPL").next_earnings == date(2027, 1, 27)
+
+
+# --- company figures --------------------------------------------------------------------
+
+PROFILE = {"ticker": "AAPL", "name": "Apple Inc.", "finnhubIndustry": "Technology",
+           "marketCapitalization": 5144392.42}  # fmt: skip
+METRIC = {"metric": {"peTTM": 38.8859, "psTTM": 10.7339, "epsTTM": 8.9745,
+                     "revenueGrowthTTMYoy": 15.06, "epsGrowthTTMYoy": 20.31,
+                     "grossMarginTTM": 48.79, "operatingMarginTTM": 33.01,
+                     "netProfitMarginTTM": 27.6, "totalDebt/totalEquityQuarterly": 0.7147,
+                     "beta": 1.0644, "52WeekHigh": 360.83, "52WeekLow": 243.42,
+                     "dividendYieldIndicatedAnnual": 0.505}}  # fmt: skip
+EARNINGS = [
+    {
+        "symbol": "AAPL",
+        "estimate": 1.9271,
+        "actual": 1.91,
+        "period": "2026-06-30",
+        "year": 2026,
+        "quarter": 3,
+    },
+    {
+        "symbol": "AAPL",
+        "estimate": 2.0263,
+        "actual": 2.1,
+        "period": "2026-09-30",
+        "year": 2026,
+        "quarter": 4,
+    },
+]
+RATINGS = [
+    {"symbol": "AAPL", "period": "2026-10-01", "strongBuy": 11, "buy": 20, "hold": 14,
+     "sell": 3, "strongSell": 1},
+    {"symbol": "AAPL", "period": "2026-11-01", "strongBuy": 11, "buy": 19, "hold": 15,
+     "sell": 3, "strongSell": 1},
+]  # fmt: skip
+
+
+class Routes:
+    """A pretend Finnhub that answers each address with its own body."""
+
+    def __init__(self, **changes):
+        self.bodies = {
+            "profile2": PROFILE, "metric": METRIC, "earnings": EARNINGS,
+            "recommendation": RATINGS, **changes,
+        }  # fmt: skip
+        self.calls = []
+
+    def get(self, url, params, timeout):
+        self.calls.append((url, params, timeout))
+        body = self.bodies[url.rsplit("/", 1)[-1]]
+
+        class Answer:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return body
+
+        return Answer()
+
+
+def figures(session):
+    return Finnhub(session, now=lambda: NOW).fundamentals("AAPL")
+
+
+def test_company_figures_are_read():
+    f = figures(Routes())
+    assert (f.name, f.industry) == ("Apple Inc.", "Technology")
+    assert f.pe == Decimal("38.8859")
+    assert f.debt_to_equity == Decimal("0.7147")
+    assert f.high_52w == Decimal("360.83")
+    assert [q.name for q in f.surprises] == ["fiscal Q4 2026", "fiscal Q3 2026"]
+    assert round(f.surprises[0].surprise_pct, 2) == Decimal("3.64")
+    assert f.analysts.month == date(2026, 11, 1)  # the latest month
+    assert f.analysts.buy == 19
+
+
+def test_missing_figures_are_not_known():
+    f = figures(Routes(profile2={}, metric={"metric": {}}, earnings=[], recommendation=[]))
+    assert f.name is None and f.pe is None and f.beta is None
+    assert f.surprises == () and f.analysts is None
+
+
+def test_a_missing_estimate_has_no_surprise():
+    f = figures(Routes(earnings=[{"symbol": "AAPL", "estimate": None, "actual": 2.1,
+                                  "period": "2026-09-30"}]))  # fmt: skip
+    assert f.surprises[0].surprise_pct is None
+    assert f.surprises[0].name == "period labelled 2026-09-30"  # no fiscal numbering given
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"profile2": {**PROFILE, "ticker": "MSFT"}},
+        {"earnings": [{**EARNINGS[0], "symbol": "MSFT"}]},
+        {"recommendation": [{**RATINGS[1], "symbol": "MSFT"}]},
+        {"earnings": [{**EARNINGS[0], "period": "soon"}]},
+    ],
+)
+def test_an_answer_about_another_company_or_garbled_is_refused(changes):
+    with pytest.raises(CompanyDataError):
+        figures(Routes(**changes))
+
+
+def test_company_figures_send_the_key_only_in_the_header():
+    s = Routes()
+    figures(s)
+    assert len(s.calls) == 4
+    assert all("token" not in str(params).lower() for _, params, _ in s.calls)
+    assert all(timeout == TIMEOUT_SECONDS for _, _, timeout in s.calls)
