@@ -171,7 +171,7 @@ def run_option_idea(idea_id: str, period: str, symbols: Sequence[str], load: Wee
         store, raw, data = load([*candidates, BENCHMARK])
         first, last = window(store, period)
         days = mondays(store, first, last, max(STUDY.holds))
-        rows = weekly.build(store, raw, data, candidates, days, STUDY)
+        rows = weekly.build(store, raw, data, candidates, days, STUDY, end=last)
         weekly.check_no_peeking(rows, store, raw, data, candidates, STUDY)
         results = {key: weekly.simulate(rows, idea.rank, s) for key, s in sims.items()}
         said = option_verdict(idea, results)
@@ -181,6 +181,7 @@ def run_option_idea(idea_id: str, period: str, symbols: Sequence[str], load: Wee
             "mondays": len(days),
             "rows": len(rows),
             "rows_without_entry": sum(r.entry is None for r in rows),
+            "rows_without_exit": sum(None in r.exits.values() for r in rows),
             "split_weeks_left_out": weekly.split_weeks(store, raw, candidates, days, STUDY),
             "results": {f"{k} hold {h} gap {g:g}%": summary(r) for (k, h, g), r in results.items()},
             "verdict": said,

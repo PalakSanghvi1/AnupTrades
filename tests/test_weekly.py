@@ -442,3 +442,65 @@ def test_late_share_counts_the_simulated_hold():
     rows = build(data=FakeData(gaps={DAYS[60]}))
     r = weekly.simulate(rows, weekly.at_random, weekly.SimSettings(hold=10, runs=1))
     assert r.late_share == sum(t.row.late[10] for t in r.trades) / len(r.trades)
+
+
+# --- points from the review -------------------------------------------------------------
+
+
+def test_a_strike_with_no_volume_on_monday_gives_way_to_the_next_nearest():
+    class Unlisted(FakeData):
+        def option_volume(self, symbols, day):
+            # The strike nearest the price didn't exist yet on Monday.
+            near = {}
+            for c in symbols:
+                sym, kind, *_ = c.split("|")
+                near.setdefault((sym, kind), []).append(c)
+            out = dict.fromkeys(symbols, 500)
+            for (sym, _kind), listed in near.items():
+                spot = STORE.bar(sym, day).close
+                nearest = min(listed, key=lambda c: (abs(float(c.split("|")[2]) - spot), c))
+                out[nearest] = 0
+            return out
+
+    s = weekly.Settings(holds=(5,), kinds=("call",))
+    plain, shifted = build(s=s), build(Unlisted(), s=s)
+    assert len(plain) == len(shifted)
+    assert all(a.contract != b.contract for a, b in zip(plain, shifted, strict=True))
+
+
+def test_implied_vol_uses_only_mondays_last_half_hour():
+    late = [Minute(time(16, 0), 9.9, 10)]
+    assert weekly.window_price(late, weekly.CLOSE_WINDOW, later=False) is None
+    assert weekly.window_price(late, weekly.ENTRY_WINDOW) is None  # after the close
+
+
+def test_a_missing_price_later_doesnt_remove_a_stock_on_monday():
+    s = weekly.Settings(holds=(5,), kinds=("call",))
+    monday = weekly.decision_days(DAYS, DAYS[40], DAYS[60])[0]
+    tenth = DAYS[DAYS.index(monday) + 11]
+    holed = Store({
+        sym: [b for b in STORE.upto(sym, DAYS[-1]) if not (sym == "S01" and b.day == tenth)]
+        for sym in [*SYMBOLS, "SPY"]
+    })  # fmt: skip
+    rows = weekly.build(holed, holed, FakeData(), SYMBOLS, [monday], s)
+    assert "S01" in {r.candidate.symbol for r in rows}
+
+
+def test_exits_stop_at_the_end_of_the_period():
+    s = weekly.Settings(holds=(5,), kinds=("call",))
+    monday = weekly.decision_days(DAYS, DAYS[40], DAYS[60])[0]
+    planned = DAYS[DAYS.index(monday) + 6]
+    rows = weekly.build(STORE, STORE, FakeData(gaps={planned}), SYMBOLS, [monday], s, end=planned)
+    assert rows and all(r.exits[5] is None for r in rows)
+    r = weekly.simulate(rows, weekly.at_random, weekly.SimSettings(hold=5, runs=1))
+    assert r.trades == []
+
+
+def test_random_runs_choose_only_among_what_the_rule_ranked():
+    rows = build(s=weekly.Settings(holds=(5,), kinds=("call",)))
+
+    def only_one(candidates):
+        return sorted(candidates, key=lambda c: c.symbol)[:1]
+
+    r = weekly.simulate(rows, only_one, weekly.SimSettings(hold=5, runs=20))
+    assert r.trades and all(m == pytest.approx(r.mean) for m in r.control_means)

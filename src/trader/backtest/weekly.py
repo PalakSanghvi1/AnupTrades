@@ -23,8 +23,11 @@ ENTRY_WINDOW = (time(10, 0), time(10, 30))
 CLOSE_WINDOW = (time(15, 30), time(16, 0))
 RATE = 0.04  # for implied volatility; dividends are ignored
 
+CLOSE = time(16, 0)
+NEAREST = 3  # strikes tried per stock and kind, nearest first, for one with enough volume
+
 Kind = Literal["call", "put"]
-Exit = tuple[float, date, bool]  # price, day, late
+Exit = tuple[float | None, date, bool]  # price (None if unknown), day, late
 
 
 @dataclass(frozen=True)
@@ -74,18 +77,24 @@ class Row:
     expiry: date
     entry_day: date
     entry: float | None  # per share, before the price gap; None if it never traded that day
-    exits: Mapping[int, float]  # hold -> price per share; 0.0 if it never traded again
+    # hold -> price per share; 0.0 if it never traded again before expiry, None if the
+    # period ended first (then the row can't be traded)
+    exits: Mapping[int, float | None]
     exit_days: Mapping[int, date]
     late: Mapping[int, bool]  # the exit came after the planned day
 
 
-def window_price(bars: Sequence[Minute], window: tuple[time, time]) -> float | None:
-    """The average traded price in the window, or the first trade after it that day."""
+def window_price(bars: Sequence[Minute], window: tuple[time, time],
+                 later: bool = True) -> float | None:  # fmt: skip
+    """The average traded price in the window, or (if `later`) the first trade after it that
+    day, before the 4 PM close. An order left working would fill there."""
     start, end = window
     inside = [b for b in bars if start <= b.t < end and b.volume > 0]
     if inside:
         return sum(b.vwap * b.volume for b in inside) / sum(b.volume for b in inside)
-    after = sorted((b for b in bars if b.t >= end and b.volume > 0), key=lambda b: b.t)
+    if not later:
+        return None
+    after = sorted((b for b in bars if end <= b.t < CLOSE and b.volume > 0), key=lambda b: b.t)
     return after[0].vwap if after else None
 
 
@@ -141,7 +150,7 @@ def _splits_during(store: Store, raw: Store, symbol: str, first: date, last: dat
     a, b = store.bar(symbol, first), store.bar(symbol, last)
     ra, rb = raw.bar(symbol, first), raw.bar(symbol, last)
     if not (a and b and ra and rb) or a.close <= 0 or b.close <= 0:
-        return True  # can't tell, so leave it out
+        return False  # a missing price isn't known on Monday, so it can't be used to leave out
     before, after = ra.close / a.close, rb.close / b.close
     return abs(after / before - 1) > SPLIT_CHANGE
 
@@ -173,12 +182,15 @@ def candidates(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str
     Reads stock prices up to Monday and option data for Monday only, so it can be rerun on
     prices with the future cut off to prove nothing later leaks in.
     """
-    view = View(store, monday)
+    # Shares as traded that day: adjusted volume grows after a later split.
+    view = View(raw, monday)
     names = [
         sym for sym in symbols
         if raw.bar(sym, monday) and (view.average_volume(sym) or 0) >= s.min_stock_volume
     ]  # fmt: skip
-    picked: dict[str, tuple[str, Kind, Listed]] = {}
+    # The contract list includes strikes added after Monday. Those had no volume on Monday,
+    # so trying the nearest few and taking the first that traded enough skips them.
+    nearby: dict[tuple[str, Kind], list[Listed]] = {}
     for sym in names:
         spot = raw.bar(sym, monday).close  # type: ignore[union-attr]
         listed = data.contracts(
@@ -189,15 +201,19 @@ def candidates(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str
             if not mine:
                 continue
             expiry = min(c.expiry for c in mine)
-            best = min(
+            nearby[(sym, kind)] = sorted(
                 (c for c in mine if c.expiry == expiry),
                 key=lambda c: (abs(c.strike - spot), c.strike),
-            )
-            picked[best.symbol] = (sym, kind, best)
-    if not picked:
+            )[:NEAREST]
+    if not nearby:
         return []
-    volume = data.option_volume(list(picked), monday)
-    liquid = [c for c in picked if volume.get(c, 0) >= s.min_option_volume]
+    volume = data.option_volume([c.symbol for near in nearby.values() for c in near], monday)
+    picked: dict[str, tuple[str, Kind, Listed]] = {}
+    for (sym, kind), near in nearby.items():
+        best = next((c for c in near if volume.get(c.symbol, 0) >= s.min_option_volume), None)
+        if best is not None:
+            picked[best.symbol] = (sym, kind, best)
+    liquid = list(picked)
     monday_bars = data.option_minutes(liquid, monday) if s.with_implied_vol and liquid else {}
     stock_bars = data.stock_minutes(names, monday) if s.with_implied_vol and liquid else {}
     out = []
@@ -206,8 +222,8 @@ def candidates(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str
         ret5, realized = _features(store, sym, monday)
         iv = None
         if s.with_implied_vol:
-            option = window_price(monday_bars.get(contract, []), CLOSE_WINDOW)
-            spot = window_price(stock_bars.get(sym, []), CLOSE_WINDOW)
+            option = window_price(monday_bars.get(contract, []), CLOSE_WINDOW, later=False)
+            spot = window_price(stock_bars.get(sym, []), CLOSE_WINDOW, later=False)
             years = (listed.expiry - monday).days / 365
             if option and spot:
                 iv = implied_vol(option, spot, listed.strike, years, kind)
@@ -216,9 +232,14 @@ def candidates(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str
 
 
 def build(store: Store, raw: Store, data: WeeklyData, symbols: Sequence[str],
-          mondays: Iterable[date], s: Settings) -> list[Row]:  # fmt: skip
-    """One row per stock, kind and Monday. `store` is adjusted; `raw` is as traded that day."""
+          mondays: Iterable[date], s: Settings, end: date | None = None) -> list[Row]:  # fmt: skip
+    """One row per stock, kind and Monday. `store` is adjusted; `raw` is as traded that day.
+
+    Exits never use a price after `end` (default: the last day there are prices for).
+    """
     calendar = store.trading_days("SPY")
+    if end is not None:
+        calendar = [d for d in calendar if d <= end]
     index = {d: i for i, d in enumerate(calendar)}
     longest = max(s.holds)
     rows: list[Row] = []
@@ -278,12 +299,14 @@ class LookAheadError(Exception):
 def _exits(data: WeeklyData, calendar: Sequence[date], index: Mapping[date, int],
            contracts: Sequence[str], picked: Mapping[str, tuple[str, Kind, Listed]],
            planned: Mapping[int, date], s: Settings) -> dict[int, dict[str, Exit]]:  # fmt: skip
-    """For each hold: (price, day, late). Walks forward if nothing trades; worthless at the end."""
+    """For each hold: (price, day, late). Walks forward if nothing trades; worthless if nothing
+    trades before expiry; unknown (None) if the calendar ends first."""
     out: dict[int, dict[str, Exit]] = {}
+    gap = timedelta(days=s.close_before_expiry_days)
+    last_needed = {c: picked[c][2].expiry - gap for c in contracts}
+    latest = {c: max(d for d in calendar if d <= last_needed[c]) for c in contracts}
     for hold, day in planned.items():
         found: dict[str, Exit] = {}
-        gap = timedelta(days=s.close_before_expiry_days)
-        latest = {c: max(d for d in calendar if d <= picked[c][2].expiry - gap) for c in contracts}
         waiting = {c: min(day, latest[c]) for c in contracts}
         while waiting:
             first_day = min(waiting.values())
@@ -295,7 +318,9 @@ def _exits(data: WeeklyData, calendar: Sequence[date], index: Mapping[date, int]
                     found[c] = (price, first_day, first_day > min(day, latest[c]))
                     del waiting[c]
                 elif first_day >= latest[c]:
-                    found[c] = (0.0, first_day, True)  # never traded again before expiry
+                    cut_short = first_day == calendar[-1] and first_day < last_needed[c]
+                    # Never traded again before expiry: worthless. Or the period ended first.
+                    found[c] = (None if cut_short else 0.0, first_day, True)
                     del waiting[c]
                 else:
                     waiting[c] = calendar[index[first_day] + 1]
@@ -389,12 +414,13 @@ def _fill(rows: Sequence[Row], s: SimSettings, held: list[Trade], limit: int | N
     for r in rows:
         if len(taken) >= room:
             break
-        if r.entry is None or r.candidate.symbol in busy:
+        got = r.exits[s.hold]
+        if r.entry is None or got is None or r.candidate.symbol in busy:
             continue
         paid = r.entry * (1 + gap)
         if paid * SHARES > s.max_loss_usd:
             continue
-        taken.append(Trade(r, paid, r.exits[s.hold] * (1 - gap), r.late[s.hold]))
+        taken.append(Trade(r, paid, got * (1 - gap), r.late[s.hold]))
         busy.add(r.candidate.symbol)
     held += taken
     return taken
@@ -408,12 +434,16 @@ def simulate(rows: Sequence[Row], rank: Ranker, s: SimSettings, seed: int = 0) -
     result = SimResult()
     held: list[Trade] = []
     counts: dict[date, int] = {}
+    # Random runs choose among the candidates the rule ranked, so leaving some out (say, for
+    # having no implied volatility) doesn't change the yardstick.
+    pools: dict[date, list[Row]] = {}
     for monday in sorted(by_week):
         week = by_week[monday]
         lookup = {(r.candidate.symbol, r.candidate.kind): r for r in week}
         # The rule sees candidates only, never prices or outcomes.
         order = rank([r.candidate for r in week])
         ranked = [lookup[(c.symbol, c.kind)] for c in order if (c.symbol, c.kind) in lookup]
+        pools[monday] = ranked
         taken = _fill(ranked, s, held, None)
         result.trades += taken
         counts[monday] = len(taken)
@@ -423,7 +453,7 @@ def simulate(rows: Sequence[Row], rank: Ranker, s: SimSettings, seed: int = 0) -
         mine: list[Trade] = []
         book: list[Trade] = []
         for monday in sorted(by_week):
-            week = list(by_week[monday])
+            week = list(pools[monday])
             rng.shuffle(week)
             mine += _fill(week, s, book, counts.get(monday, 0))
         result.control_means.append(statistics.fmean(t.pct for t in mine) if mine else float("nan"))
