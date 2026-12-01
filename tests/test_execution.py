@@ -28,6 +28,23 @@ from trader.models import (
 
 D = Decimal
 CONFIG = load_config()
+# These tests check how every strategy is handled, including the spreads the owner has paused,
+# so they use a copy of the config with all five allowed. The real config is checked separately.
+REAL_CONFIG = CONFIG
+CONFIG = CONFIG.model_copy(
+    update={
+        "profiles": {
+            **CONFIG.profiles,
+            "paper_10k": CONFIG.risk.model_copy(
+                update={
+                    "strategies_allowed": [
+                        "long_call", "long_put", "debit_spread", "credit_spread", "iron_condor",
+                    ]
+                }
+            ),
+        }
+    }
+)  # fmt: skip
 START = datetime(2026, 11, 30, 15, 30, tzinfo=UTC)  # Monday, 10:30 in New York
 EXPIRY = date(2026, 12, 31)
 CALL50 = "AAPL261231C00050000"

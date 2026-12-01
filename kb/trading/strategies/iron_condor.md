@@ -1,5 +1,8 @@
 # Iron condor
 
+> **Paused** (owner, 2026-12-01). The agent can't trade this until one supervised spread has
+> gone through cleanly and an assignment has been rehearsed. Kept here for when it returns.
+
 Two credit spreads at once: one above the stock and one below. You want the stock to stay in
 between.
 

@@ -1,5 +1,8 @@
 # Credit spread
 
+> **Paused** (owner, 2026-12-01). The agent can't trade this until one supervised spread has
+> gone through cleanly and an assignment has been rehearsed. Kept here for when it returns.
+
 Sell one option and buy another of the same kind and expiry, further away, for money up front. You
 want the stock to stay away from the option you sold.
 

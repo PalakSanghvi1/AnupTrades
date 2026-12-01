@@ -45,13 +45,8 @@ def test_the_real_config_loads():
 
 def test_the_owners_decisions_are_in_the_config():
     c = load_config()
-    assert set(c.risk.strategies_allowed) == {
-        Strategy.LONG_CALL,
-        Strategy.LONG_PUT,
-        Strategy.DEBIT_SPREAD,
-        Strategy.CREDIT_SPREAD,
-        Strategy.IRON_CONDOR,
-    }
+    # Spreads paused until one supervised spread goes through (owner, 2026-12-01).
+    assert set(c.risk.strategies_allowed) == {Strategy.LONG_CALL, Strategy.LONG_PUT}
     assert c.risk.timing.entry_dte_range == [21, 45]
     assert c.risk.timing.same_day_round_trips is True  # closes the day a trade opened, 2026-11-25
     assert c.universe.when_unlisted == "deny"
@@ -165,12 +160,12 @@ def test_dropping_a_forbidden_strategy_fails(root, name):
 
 @pytest.mark.parametrize("name", ["naked_call", "short_stock", "anything_goes"])
 def test_allowing_an_unknown_or_forbidden_strategy_fails(root, name):
-    edit(root, "risk_limits.yaml", "- iron_condor", f"- {name}")
+    edit(root, "risk_limits.yaml", "      - long_put\n", f"      - {name}\n")
     fails(root, "strategies_allowed")
 
 
 def test_listing_a_strategy_twice_fails(root):
-    edit(root, "risk_limits.yaml", "- iron_condor", "- long_call")
+    edit(root, "risk_limits.yaml", "      - long_put\n", "      - long_call\n")
     fails(root, "twice")
 
 

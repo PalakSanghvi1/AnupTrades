@@ -27,7 +27,11 @@ def read(path):
 
 
 def test_every_allowed_strategy_has_a_playbook():
-    assert {p.stem for p in PLAYBOOKS} == set(CONFIG.risk.strategies_allowed)
+    # Paused strategies keep their playbooks, marked as paused.
+    assert set(CONFIG.risk.strategies_allowed) <= {p.stem for p in PLAYBOOKS}
+    for path in PLAYBOOKS:
+        if path.stem not in CONFIG.risk.strategies_allowed:
+            assert "**Paused**" in read(path), path.stem
 
 
 @pytest.mark.parametrize("path", PLAYBOOKS, ids=lambda p: p.stem)

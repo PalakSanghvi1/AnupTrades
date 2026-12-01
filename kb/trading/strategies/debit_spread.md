@@ -1,5 +1,8 @@
 # Debit spread
 
+> **Paused** (owner, 2026-12-01). The agent can't trade this until one supervised spread has
+> gone through cleanly and an assignment has been rehearsed. Kept here for when it returns.
+
 Buy one option and sell another of the same kind and expiry, further away. The one you sell pays
 for part of the one you buy.
 

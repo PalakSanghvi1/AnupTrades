@@ -15,6 +15,23 @@ from trader.risk.engine import evaluate
 
 D = Decimal
 CONFIG = load_config()
+# These tests check how every strategy is handled, including the spreads the owner has paused,
+# so they use a copy of the config with all five allowed. The real config is checked separately.
+REAL_CONFIG = CONFIG
+CONFIG = CONFIG.model_copy(
+    update={
+        "profiles": {
+            **CONFIG.profiles,
+            "paper_10k": CONFIG.risk.model_copy(
+                update={
+                    "strategies_allowed": [
+                        "long_call", "long_put", "debit_spread", "credit_spread", "iron_condor",
+                    ]
+                }
+            ),
+        }
+    }
+)  # fmt: skip
 NOW = datetime(2026, 11, 30, 15, 30, tzinfo=UTC)  # Monday, 10:30 in New York
 TODAY = date(2026, 11, 30)
 EXPIRY = date(2026, 12, 31)  # 31 days out
@@ -600,3 +617,18 @@ def test_a_trade_can_be_closed_the_day_it_opened():
 
 def test_only_drawdown_halts_allow_closes_in_code():
     assert frozenset({"drawdown"}) == ceilings.CLOSES_ALLOWED_DURING
+
+
+# --- the owner's decision of 2026-12-01: single calls and puts only, for now --------------
+
+
+@pytest.mark.parametrize("strategy", ["debit_spread", "credit_spread", "iron_condor"])
+def test_the_real_config_refuses_spreads_for_now(strategy):
+    assert {Strategy.LONG_CALL, Strategy.LONG_PUT} == set(REAL_CONFIG.risk.strategies_allowed)
+    c = context(config=REAL_CONFIG)
+    p = spread() if strategy == "debit_spread" else spread(strategy=strategy)
+    assert "strategy_allowed" in failures(p, c)
+
+
+def test_the_real_config_still_allows_a_single_call():
+    assert failures(proposal(), context(config=REAL_CONFIG)) == set()

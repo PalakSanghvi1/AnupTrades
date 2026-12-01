@@ -22,7 +22,7 @@ Not in scope: intraday or high-frequency trading, multiple users, or any account
 | Paper broker | Alpaca paper account, sized to match the planned live account ($10,000) |
 | Live broker | Schwab (Trader API, Individual). Deferred 2026-11-25: paper only for now. Planned as a cash account, which limits strategies (section 12) |
 | Live rollout | Start with $500 to $1,000, then $10,000, then more as trust grows |
-| Strategies | Agent chooses, within capped-loss strategies: long calls and puts, defined-risk spreads, cash-secured puts and covered calls (wheel). Stock may be held from assignment or as a deliberate repair when that limits losses. **For now (2026-11-25): only long calls, long puts and defined-risk spreads.** The wheel and holding stock are off |
+| Strategies | Agent chooses, within capped-loss strategies: long calls and puts, defined-risk spreads, cash-secured puts and covered calls (wheel). Stock may be held from assignment or as a deliberate repair when that limits losses. **For now: only long calls and long puts** (owner, 2026-12-01). Spreads and condors are paused until one supervised spread has gone through and an assignment has been rehearsed. The wheel and holding stock are off |
 | Trade length | Hold 3 to 10 trading days, using options that expire 21 to 45 calendar days out at entry (2026-11-25). Three days is a target, not a minimum: a stop or take-profit may exit sooner. The proposal's `time_stop` is at most 10 trading days after entry |
 | Profit goal | About $100 per day on $10k, **aspirational only**. Risk limits always win |
 | Max drawdown | 10% from the account's high: halt and wait for the owner |
@@ -181,9 +181,8 @@ profiles:
     strategies_allowed:
       - long_call
       - long_put
-      - debit_spread
-      - credit_spread
-      - iron_condor
+      # Paused 2026-12-01 until one supervised spread goes through:
+      # debit_spread, credit_spread, iron_condor.
       # Off for now, owner's decision 2026-11-25: cash_secured_put, covered_call,
       # stock_from_assignment, stock_repair. Their worst case (stock goes to zero) can't
       # fit max_loss_pct. Before turning any back on, the owner decides how to size them.
@@ -543,7 +542,7 @@ An independent read-only review of this plan (Codex CLI). What each point means 
 |---|---|---|
 | 1 | The first paper order should be one supervised long option, watched through to its close, and kept out of Gate A | Adopted: that's the plan for the first market day |
 | 2 | The rules can trap a position: a halt blocks closes, same-day closes are refused even when the stop fires, and entry orders could fill after a halt | Entries are now cancelled on any automatic halt. **Owner decided (2026-11-25):** closes that reduce risk are allowed during a drawdown halt and on the day a trade opened. Other halts still block everything |
-| 3 | Spreads and condors carry assignment risk the payoff math doesn't cover | **Owner to decide:** paper trade single calls and puts only until one supervised spread has gone through, and an assignment drill has been run. A dividend rule is still needed |
+| 3 | Spreads and condors carry assignment risk the payoff math doesn't cover | **Owner decided (2026-12-01):** single calls and puts only until one supervised spread has gone through and an assignment drill has been run. A dividend rule is needed before spreads return |
 | 4 | A cloud run could place an order and die before pushing, so a fresh copy wouldn't know about it | Reconcile now halts on any open order at Alpaca that our records don't know about. Phase 7 needs one durable executor shared by every run |
 | 5 | The 10% halt is a trigger, not a ceiling. Five $400 trades could lose $2,000 (20%) before the next check | Say this plainly in reports. Phase 9: the owner agrees the dollar limits for `live_tiny` before live use |
 | 6 | Closed-trade results can look fine while losing trades are still open; one snapshot a day misses drops in between | Phase 8: report realized and unrealized results together, mark open trades at what they'd sell for, and say how often equity is sampled. Model missed fills and fees |

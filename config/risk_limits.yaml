@@ -20,9 +20,9 @@ profiles:
     strategies_allowed:
       - long_call
       - long_put
-      - debit_spread
-      - credit_spread
-      - iron_condor
+      # Paused, owner's decision 2026-12-01: debit_spread, credit_spread, iron_condor.
+      # They come back after one supervised spread has gone through cleanly and an
+      # assignment has been rehearsed.
       # Off for now, owner's decision 2026-11-25: cash_secured_put, covered_call,
       # stock_from_assignment, stock_repair. Their worst case (stock goes to zero) can't
       # fit max_loss_pct. Before turning any back on, the owner decides how to size them.
