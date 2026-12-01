@@ -21,6 +21,7 @@ Rules:
 | H-005 | Drift after an earnings surprise | Untested | 0 | 0 |
 | H-006 | Debit spreads beat single options for the same view | Untested | 0 | 0 |
 | H-007 | The agent's research beats random | Untested, paper only | 0 | 0 |
+| H-008 | Recent losers bounce, traded with calls | Untested | 0 | 0 |
 
 ## H-000 Control: random picks
 
@@ -67,10 +68,15 @@ Rules:
 - **Idea:** when implied volatility is well below how much the stock has actually moved, bought
   options do better than random bought options.
 - **Basis:** Goyal and Saretto (2009).
-- **First test:** past option prices from February 2024. Rank stocks by 21-day realized minus
-  implied volatility. Compare the top fifth with the control, 10 trading days, same costs.
-- **Wrong if:** it doesn't beat the control at both cost levels in the exploring period and
-  again in the checking period.
+- **First test (written 2026-12-01, before any test):** options from February 2024, with the
+  weekly option study described below. Each Monday, for every eligible stock, take the call
+  nearest the stock's price that expires 21 to 45 days later. Its implied volatility comes from
+  Monday's 3:30-4:00 PM average option price and the stock's average price over the same half
+  hour. Rank by 21-day realized volatility divided by that implied volatility. Buy the top 3
+  calls on Tuesday and hold 10 trading days.
+- **Wrong if:** at a 3% price gap its average result after costs isn't above zero, or random
+  calls do as well more than 5% of the time, or it loses money at a 6% gap.
+- **Known weakness:** the implied volatility ignores dividends and early exercise.
 
 ## H-004 Selling expensive options with a limit
 
@@ -118,6 +124,41 @@ Rules:
 - **Result, 2026-11-25 (test 3):** fair. Thirty scrambles averaged +0.328% per 5 days against
   random picks' +0.331%. (Test 1 looked unfair; it used one scramble against 20 random runs,
   which is too few, and let SPY be picked.)
+
+## H-008 Recent losers bounce, traded with calls
+
+- **Idea:** H-001's picks, bought as calls instead of stock.
+- **Basis:** H-001 found a small bounce in stock prices (+0.20 points per 5 days, 2016 to 2025),
+  well under what a call needs. Its 2025 data overlaps the option check period, so that period
+  isn't fully independent evidence here.
+- **First test (written 2026-12-01, before any test):** the weekly option study below. Each
+  Monday, rank eligible stocks by their 5-day fall to Monday's close. Buy the call nearest the
+  stock's price, 21 to 45 days out, for the 3 biggest fallers on Tuesday; hold 5 trading days.
+- **Wrong if:** same test as H-003.
+- **Expectation:** it will probably fail.
+
+## D-002 Random calls and puts (a baseline, not an idea)
+
+- **What:** how much a call or put chosen at random from the screen gains or loses under the
+  owner's rules, at a 3% and a 6% price gap, in the weekly option study below.
+- **Why:** this is the bar every option idea must clear.
+
+## The weekly option study (how H-003, H-008 and D-002 are tested)
+
+- **Decisions** use only what was known at Monday's close. **Entries** are Tuesday at the average
+  traded price from 10:00 to 10:30 AM New York time. If nothing trades then, the first trade
+  later that day; otherwise no trade.
+- **Exits** use the same half hour, 5 or 10 trading days later, and never later than the last
+  trading day before expiry. If nothing trades, the position is held until a real trade, and
+  counted as worthless if none comes before expiry.
+- **The owner's rules apply:** single calls only, at most $400 per trade, 21 to 45 days to expiry,
+  Monday's option volume at least 100, at most 3 new and 5 open trades, one per stock.
+- **A 3% price gap** is charged on top of the average price, and the test is repeated at 6%.
+- **The yardstick** is 1,000 runs that pick at random from the same Monday's candidates, with the
+  same counts and limits. The result counts only if random runs do as well 5% of the time or
+  less.
+- **Limits:** the 50 stocks were chosen in November 2026, so conclusions apply to these 50 only.
+  A trade at the average price isn't a guaranteed fill.
 
 ## Not being tested, and why
 
