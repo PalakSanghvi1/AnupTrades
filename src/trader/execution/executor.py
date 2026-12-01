@@ -72,6 +72,7 @@ class Outcome:
 class Execution:
     halted: str | None = None
     outcomes: list[Outcome] = field(default_factory=list)
+    held_back: list[str] = field(default_factory=list)  # entries waiting out a halt
 
 
 class Executor:
@@ -123,6 +124,7 @@ class Executor:
             clock=self._broker.clock(),
             account=self._broker.account(),
             halt=self._halts.active(),
+            halt_kinds=self._halts.kinds(),
             contracts=self._broker.chain(p.underlying, min(expiries), max(expiries)),
             average_volume=self._broker.average_volume(p.underlying) if opening else None,
             earnings=earnings,
@@ -227,18 +229,25 @@ class Executor:
         """Send every proposal that is ready. Each is checked again first."""
         self.reconcile()
         halt = self._halts.active()
-        if halt:
+        if halt and not self._halts.allows_closes():
             return Execution(halted=halt)
         result = Execution()
         for proposal_id, state in self._ledger.states().items():
-            if state in (State.VALIDATED, State.APPROVED):
-                outcome = self._execute_one(proposal_id, state)
-                if outcome:
-                    result.outcomes.append(outcome)
+            if state not in (State.VALIDATED, State.APPROVED):
+                continue
             if self._halts.active():
-                # A halt can land just after an order goes out. Don't let it fill.
+                # A halt can land just after an order goes out. Don't let an entry fill.
                 self._cancel_waiting_entries()
-                break
+                if not self._halts.allows_closes():
+                    break
+                if not self._is_close(proposal_id):
+                    result.held_back.append(proposal_id)  # untouched until the owner resumes
+                    continue
+            outcome = self._execute_one(proposal_id, state)
+            if outcome:
+                result.outcomes.append(outcome)
+        if self._halts.active():
+            self._cancel_waiting_entries()
         self._wait_for_fills()
         states = self._ledger.states()
         for outcome in result.outcomes:
@@ -270,10 +279,16 @@ class Executor:
         stale = self._gone_stale(p, context)
         if stale:
             return self._expire(proposal_id, stale)
-        if self._halts.active():
+        if self._halts.active() and not (p.action is Action.CLOSE and self._halts.allows_closes()):
             return None
         self._send(p, context)
         return Outcome(proposal_id, State.SUBMITTED)
+
+    def _is_close(self, proposal_id: str) -> bool:
+        try:
+            return self._load(proposal_id)[0].action is Action.CLOSE
+        except (LedgerError, ProposalError):
+            return False
 
     def _gone_stale(self, p: Proposal, context: Context) -> str | None:
         clock = self._broker.clock()

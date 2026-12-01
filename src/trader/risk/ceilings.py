@@ -53,6 +53,10 @@ ALWAYS_FORBIDDEN: frozenset[str] = frozenset(
 # The only order types allowed for options. Market orders are never allowed.
 OPTION_ORDER_TYPES: frozenset[str] = frozenset({"limit"})
 
+# Halts during which a close that only reduces risk may still be sent (owner, 2026-11-25).
+# Every other halt, and any halt we can't read, blocks everything.
+CLOSES_ALLOWED_DURING: frozenset[str] = frozenset({"drawdown"})
+
 # The owner's longest hold (2026-11-25).
 MAX_HOLD_TRADING_DAYS = 10
 

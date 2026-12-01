@@ -1292,3 +1292,47 @@ def test_an_order_that_slips_out_as_a_halt_lands_is_cancelled(rig):
     rig.ex.execute()
     assert rig.broker.cancelled == ["B1"]
     assert rig.state_of(pid) is State.CANCELLED
+
+
+# --- closes during a drawdown halt, owner's decision 2026-11-25 -------------------------
+
+
+def drawdown_halt(rig):
+    rig.halts.set("drawdown", "the account is 11% below its high", by="reconcile", at=START)
+
+
+def test_a_close_goes_out_during_a_drawdown_halt_and_entries_wait(rig):
+    opened(rig)
+    rig.later(days=1)
+    entry = rig.write("P-2026-12-01-009")
+    rig.ex.propose(entry)  # checked before the halt
+    drawdown_halt(rig)
+    cid = rig.close()
+    assert rig.ex.propose(cid).allowed
+    result = rig.ex.execute()
+    assert rig.state_of(cid) is State.FILLED
+    assert rig.state_of(entry) is State.VALIDATED  # untouched, not sent
+    assert result.held_back == [entry]
+    assert len(rig.broker.sent) == 2  # the first trade, then its close
+    assert result.halted
+
+
+@pytest.mark.parametrize("kind", ["manual", "mismatch", "assignment", "unknown_orders"])
+def test_other_halts_still_block_closes(rig, kind):
+    opened(rig)
+    rig.later(days=1)
+    cid = rig.close()
+    rig.ex.propose(cid)
+    rig.halts.set(kind, "stop", by="t", at=START)
+    rig.ex.execute()
+    assert rig.state_of(cid) is State.VALIDATED
+    assert len(rig.broker.sent) == 1
+
+
+def test_a_close_on_the_day_a_trade_opened(rig):
+    opened(rig)
+    rig.later(minutes=30)
+    cid = rig.close("P-2026-11-30-002")
+    assert rig.ex.propose(cid).allowed
+    rig.ex.execute()
+    assert rig.state_of(cid) is State.FILLED

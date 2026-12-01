@@ -40,7 +40,8 @@ breakevens: [52.00]
   trading days away.
 - Sell at the bid with a limit order. Plan with the bid, not the mid.
 - If the reason for the trade is gone, close it. Hoping isn't a reason to stay.
-- Same-day closes are off, so size it so a bad first day is bearable.
+- A trade can be closed the day it opened, so a bad first day can be cut short. A gap at the
+  open still can't be stopped.
 
 ## Our limits
 

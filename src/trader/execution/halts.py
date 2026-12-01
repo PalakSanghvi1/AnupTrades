@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from trader.risk import ceilings
+
 # Claude Code marks the shells it runs with one of these.
 AGENT_MARKERS = ("CLAUDECODE", "CLAUDE_CODE_REMOTE")
 
@@ -29,6 +31,21 @@ class Halts:
         except (OSError, ValueError, KeyError, TypeError):
             return "state/halt.json exists but can't be read"
         return text or "no reason given"
+
+    def kinds(self) -> frozenset[str]:
+        """What kinds of halt are active. Anything unreadable counts as its own kind."""
+        if not self._path.exists():
+            return frozenset()
+        try:
+            reasons = json.loads(self._path.read_text(encoding="utf-8"))["reasons"]
+            found = frozenset(str(r.get("kind") or "unknown") for r in reasons)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return frozenset({"unreadable"})
+        return found or frozenset({"unknown"})
+
+    def allows_closes(self) -> bool:
+        """Whether a close that only reduces risk may go out. True when not halted at all."""
+        return self.kinds() <= ceilings.CLOSES_ALLOWED_DURING
 
     def set(self, kind: str, reason: str, *, by: str, at: datetime) -> None:
         """Halt, or add another reason to a halt already in place."""

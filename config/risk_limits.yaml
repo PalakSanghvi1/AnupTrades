@@ -41,7 +41,8 @@ profiles:
       max_spread_pct_of_mid: 10
       min_underlying_avg_volume: 1000000
     timing:
-      same_day_round_trips: false
+      same_day_round_trips: true        # a trade may be closed the day it opened (owner,
+                                        # 2026-11-25); new trades are still capped at 3 a day
       hold_through_earnings: false      # unless the proposal is tagged as an earnings trade
       close_before_expiry_days: 1       # never carry any option into expiration unattended:
                                         # long or short, including the short legs of spreads

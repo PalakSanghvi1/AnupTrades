@@ -90,6 +90,15 @@ def no_halt(p: Proposal, c: Context) -> str | None:
     return None if c.halt is None else f"a halt is active: {c.halt}"
 
 
+def halt_allows_closes(p: Proposal, c: Context) -> str | None:
+    """During a drawdown halt a trade may still be closed. Any other halt blocks it."""
+    if c.halt is None and not c.halt_kinds:
+        return None
+    if c.halt_kinds and c.halt_kinds <= ceilings.CLOSES_ALLOWED_DURING:
+        return None
+    return f"a halt is active that blocks closing too: {c.halt}"
+
+
 def paper_only(p: Proposal, c: Context) -> str | None:
     if c.config.settings.mode == "paper" and c.account.kind == "paper":
         return None
@@ -428,7 +437,7 @@ ENTRY_RULES: tuple[Rule, ...] = (
 # A close reduces risk, so it skips the entry limits but never the quote checks.
 CLOSE_RULES: tuple[Rule, ...] = (
     market_open,
-    no_halt,
+    halt_allows_closes,
     paper_only,
     account_can_trade,
     proposal_fresh,

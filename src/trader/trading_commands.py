@@ -94,6 +94,8 @@ def execute(config: Config, args: argparse.Namespace, state: Path, companies: ob
         result = ex.execute()
     for o in result.outcomes:
         print(f"{o.proposal_id}: {o.state}" + (f" ({o.reason})" if o.reason else ""))
+    if result.held_back:
+        print(f"Waiting, not sent, until you resume: {', '.join(result.held_back)}")
     if result.halted:
         print(f"HALTED: {result.halted}")
         return EXIT_HALTED

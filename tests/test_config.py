@@ -53,7 +53,7 @@ def test_the_owners_decisions_are_in_the_config():
         Strategy.IRON_CONDOR,
     }
     assert c.risk.timing.entry_dte_range == [21, 45]
-    assert c.risk.timing.same_day_round_trips is False
+    assert c.risk.timing.same_day_round_trips is True  # closes the day a trade opened, 2026-11-25
     assert c.universe.when_unlisted == "deny"
     assert set(c.universe.sectors) == {"tech", "health", "pharma", "energy"}
     assert len(c.universe.tickers) == 50
@@ -128,7 +128,7 @@ def test_a_nonsense_number_fails(root, bad):
         "      max_total_risk_pct: 20",
         "      max_quote_age_seconds: 60",
         "      min_open_interest: 500",
-        "      same_day_round_trips: false",
+        "      same_day_round_trips: true",
         "      entry_dte_range: [21, 45]",
         "    timing:",
     ],

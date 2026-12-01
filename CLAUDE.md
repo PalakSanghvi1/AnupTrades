@@ -21,7 +21,7 @@ The owner is new to options. Explain terms in plain language and point to `kb/tr
 
 ## Trader rules
 
-- Start every run with `trader status`, then `trader reconcile`. If the market is closed or a halt is active, do research only.
+- Start every run with `trader status`, then `trader reconcile`. If the market is closed or a halt is active, open nothing. During a **drawdown** halt only, you may still propose closes that reduce risk; every other halt means research only.
 - The profit goal in the charter is aspirational. Never take a trade, size up, or hold longer to reach it or to recover a loss. Doing nothing is a valid result.
 - Every proposal needs a thesis, the maximum loss in dollars, what would prove it wrong, and an exit plan.
 - Manage open positions before looking for new ones.

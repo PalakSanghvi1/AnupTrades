@@ -202,7 +202,7 @@ profiles:
       max_spread_pct_of_mid: 10
       min_underlying_avg_volume: 1000000
     timing:
-      same_day_round_trips: false
+      same_day_round_trips: true        # closing the day a trade opened is allowed (owner, 2026-11-25)
       hold_through_earnings: false      # unless the proposal is tagged as an earnings trade
       close_before_expiry_days: 1       # never carry any option into expiration unattended:
                                         # long or short, including the short legs of spreads
@@ -422,8 +422,8 @@ Status 2026-11-25: built, with 1,009 tests. A deliberately bad proposal for ever
 
 How it behaves:
 
-- **Halts stop closes too.** A halt means no trading of any kind until the owner resumes. The daily and weekly loss stops block new trades only.
-- **Same-day closes are refused**, because `same_day_round_trips` is false. That includes cutting a loss on the day a trade is opened.
+- **During a drawdown halt, closes that reduce risk can still go out** (owner, 2026-11-25); new trades wait until the owner resumes. Every other halt (the owner's own `trader halt`, a records mismatch, an unknown order, fill or event, an assignment, an order whose fate isn't known, or a halt file that can't be read) blocks everything. The daily and weekly loss stops block new trades only.
+- **A trade can be closed the day it opened** (owner, 2026-11-25). Alpaca's pages say the pattern-day-trader rule and its $25,000 minimum were removed; our trades are fully covered by cash, so its new intraday margin rule shouldn't apply.
 - **Rolls and adjustments aren't built.** Close the trade, then open a new one.
 - **Assignment or exercise** is recorded from Alpaca's activity feed and halts trading. Closing the resulting stock isn't built; until it is, the owner closes it at Alpaca.
 - **Extra rules added:** the agent's stated maximum loss must match the real one within $1; a limit price can't be more than 10% away from the market on the costly side; new trades keep 5 days clear of an earnings estimate, or 14 if the date isn't a trading day.
@@ -542,7 +542,7 @@ An independent read-only review of this plan (Codex CLI). What each point means 
 | # | Finding | What we're doing |
 |---|---|---|
 | 1 | The first paper order should be one supervised long option, watched through to its close, and kept out of Gate A | Adopted: that's the plan for the first market day |
-| 2 | The rules can trap a position: a halt blocks closes, same-day closes are refused even when the stop fires, and entry orders could fill after a halt | Entries are now cancelled on any automatic halt. **Owner to decide:** allow closes that only reduce risk during loss and drawdown halts, and on the day a trade opened |
+| 2 | The rules can trap a position: a halt blocks closes, same-day closes are refused even when the stop fires, and entry orders could fill after a halt | Entries are now cancelled on any automatic halt. **Owner decided (2026-11-25):** closes that reduce risk are allowed during a drawdown halt and on the day a trade opened. Other halts still block everything |
 | 3 | Spreads and condors carry assignment risk the payoff math doesn't cover | **Owner to decide:** paper trade single calls and puts only until one supervised spread has gone through, and an assignment drill has been run. A dividend rule is still needed |
 | 4 | A cloud run could place an order and die before pushing, so a fresh copy wouldn't know about it | Reconcile now halts on any open order at Alpaca that our records don't know about. Phase 7 needs one durable executor shared by every run |
 | 5 | The 10% halt is a trigger, not a ceiling. Five $400 trades could lose $2,000 (20%) before the next check | Say this plainly in reports. Phase 9: the owner agrees the dollar limits for `live_tiny` before live use |

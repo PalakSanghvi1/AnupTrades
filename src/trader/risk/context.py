@@ -34,6 +34,7 @@ class Context:
     clock: Clock
     account: Account
     halt: str | None
+    halt_kinds: frozenset[str]
     contracts: Sequence[Contract]  # for the proposal's underlying
     average_volume: int | None
     earnings: CompanyFacts | None

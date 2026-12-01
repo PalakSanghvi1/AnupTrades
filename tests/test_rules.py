@@ -92,7 +92,7 @@ def context(**changes):
         account=Account(**{**dict(kind="paper", equity=D(10000), cash=D(10000),
                                   options_buying_power=D(10000), options_level=3,
                                   can_trade=True), **account}),
-        halt=None, contracts=contracts, average_volume=1_000_000,
+        halt=None, halt_kinds=frozenset(), contracts=contracts, average_volume=1_000_000,
         earnings=CompanyFacts(symbol="AAPL", next_earnings=date(2027, 1, 27)),
         trading_days=DAYS, open_trades=[], working_trades=[], stock_value={}, entries_today=0,
         closing={},
@@ -437,12 +437,13 @@ def test_a_close_does_not_need_liquid_options():
     ("rule", "change"),
     [
         ("market_open", {"clock": Clock(at=NOW, is_open=False, next_open=NOW, next_close=NOW)}),
-        ("no_halt", {"halt": "ledger mismatch"}),
+        ("halt_allows_closes", {"halt": "ledger mismatch", "halt_kinds": frozenset({"mismatch"})}),
         ("quotes_fresh", {"contracts": [contract(age=61)]}),
         ("legs_listed", {"contracts": []}),
         ("price_current", {"contracts": [contract(bid="1.94", ask="2.00")]}),
         ("price_not_far", {"contracts": [contract(bid="2.50", ask="2.60")]}),
-        ("not_same_day", {"open_trades": [trade(underlying="AAPL", opened=NOW - timedelta(minutes=30))]}),
+        ("not_same_day", {"open_trades": [trade(underlying="AAPL", opened=NOW - timedelta(minutes=30))],
+                          "config": with_limits("timing", same_day_round_trips=False)}),
         ("closes_a_trade", {"open_trades": []}),
         ("closes_a_trade", {"open_trades": [trade(underlying="MSFT")]}),
     ],
@@ -453,7 +454,11 @@ def test_a_bad_close(rule, change):
 
 def test_same_day_is_judged_in_new_york():
     late_yesterday = datetime(2026, 11, 30, 4, 30, tzinfo=UTC)  # 11:30 PM on the 29th
-    assert failures(close(), holding(opened=late_yesterday)) == set()
+    strict = with_limits("timing", same_day_round_trips=False)
+    assert (
+        failures(close(), dataclasses.replace(holding(opened=late_yesterday), config=strict))
+        == set()
+    )
 
 
 @pytest.mark.parametrize(
@@ -558,3 +563,40 @@ def test_the_rest_of_a_partly_filled_order_is_not_a_second_position():
     rest = dataclasses.replace(trade(underlying="NVDA", max_loss="100"), counts_as_position=False)
     c = context(open_trades=opened(4), working_trades=[rest])
     assert "max_open_positions" not in failures(proposal(), c)
+
+
+# --- the owner's decision of 2026-11-25: closes that reduce risk ------------------------
+
+
+@pytest.mark.parametrize(
+    ("kinds", "ok"),
+    [
+        ({"drawdown"}, True),
+        ({"drawdown", "manual"}, False),
+        ({"manual"}, False),
+        ({"mismatch"}, False),
+        ({"unknown_orders"}, False),
+        ({"unknown_fill"}, False),
+        ({"order_unknown"}, False),
+        ({"assignment"}, False),
+        ({"unreadable"}, False),
+        ({"something_new"}, False),
+    ],
+)
+def test_which_halts_still_allow_closing(kinds, ok):
+    c = dataclasses.replace(holding(), halt="halted", halt_kinds=frozenset(kinds))
+    assert ("halt_allows_closes" not in failures(close(), c)) is ok
+
+
+def test_a_drawdown_halt_still_blocks_new_trades():
+    c = context(halt="10% below the high", halt_kinds=frozenset({"drawdown"}))
+    assert "no_halt" in failures(proposal(), c)
+
+
+def test_a_trade_can_be_closed_the_day_it_opened():
+    assert CONFIG.risk.timing.same_day_round_trips is True
+    assert failures(close(), holding(opened=NOW - timedelta(minutes=30))) == set()
+
+
+def test_only_drawdown_halts_allow_closes_in_code():
+    assert frozenset({"drawdown"}) == ceilings.CLOSES_ALLOWED_DURING
