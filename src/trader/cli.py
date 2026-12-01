@@ -7,13 +7,16 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from importlib.metadata import version
+from types import SimpleNamespace
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from trader import trading_commands
-from trader.backtest import runner
+from trader.backtest import option_runner, runner
 from trader.backtest.history import Store
 from trader.backtest.log import PERIODS, TestLog, TestRefused
 from trader.backtest.study import Peeking
+from trader.backtest.weekly import LookAheadError
 from trader.brokers.base import Broker, BrokerError
 from trader.config import PROJECT_ROOT, Config, ConfigError, load_config
 from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key
@@ -67,6 +70,33 @@ def history_source() -> runner.Loader:
             return source.stocks(symbols)
         except Exception as e:  # any download or cache failure
             raise runner.HistoryError(f"couldn't get past prices: {e}") from e
+
+    return load
+
+
+def weekly_source() -> option_runner.WeeklyLoader:
+    """Adjusted and raw daily prices plus option data, for the weekly option study. Keys are
+    read here, before any test is logged."""
+    from trader.backtest.alpaca_history import AlpacaHistory
+
+    source = AlpacaHistory(alpaca_paper_keys(), HISTORY_CACHE)
+
+    def checked(name: str) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return getattr(source, name)(*args, **kwargs)
+            except Exception as e:  # any download or cache failure
+                raise runner.HistoryError(f"couldn't get past {name.replace('_', ' ')}: {e}") from e
+
+        return call
+
+    data = SimpleNamespace(
+        **{n: checked(n) for n in ("contracts", "option_volume", "option_minutes", "stock_minutes")}
+    )
+
+    def load(symbols: Sequence[str]) -> tuple[Store, Store, Any]:
+        stocks = checked("stocks")
+        return stocks(symbols), stocks(symbols, raw=True), data
 
     return load
 
@@ -273,6 +303,12 @@ def _news(config: Config, args: argparse.Namespace) -> int:
 
 def _backtest(config: Config, args: argparse.Namespace) -> int:
     symbols = [*config.universe.tickers, runner.BENCHMARK]
+    if args.idea in option_runner.OPTION_IDEAS:
+        found = option_runner.run_option_idea(
+            args.idea, args.period, symbols, weekly_source(), history_log(), now
+        )
+        print("\n".join(option_runner.explain(found)))
+        return EXIT_OK
     load = history_source()
     outcome = runner.run_idea(args.idea, args.period, symbols, load, history_log(), now)
     print("\n".join(runner.explain(outcome)))
@@ -355,7 +391,7 @@ def _parser() -> argparse.ArgumentParser:
     news = add("news", _news, "recent headlines for one stock")
     news.add_argument("symbol", type=_ticker, metavar="TICKER")
     news.add_argument("--limit", type=_news_limit, default=10, help="1 to 50 (default 10)")
-    test = add("backtest", _backtest, "test a written-down idea on past stock prices")
+    test = add("backtest", _backtest, "test a written-down idea on past prices")
     test.add_argument("idea", type=_idea, metavar="IDEA", help="for example H-001")
     test.add_argument(
         "--period", required=True, choices=list(PERIODS),
@@ -389,7 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except runner.HistoryError as e:
         print(f"DATA ERROR: the test is logged as started, with no result.\n{e}", file=sys.stderr)
         return EXIT_BROKER
-    except (ProposalError, NotOwner, TestRefused, Peeking) as e:
+    except (ProposalError, NotOwner, TestRefused, Peeking, LookAheadError) as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return EXIT_REFUSED
 

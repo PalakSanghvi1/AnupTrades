@@ -3,7 +3,7 @@
 import csv
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18,6 +18,7 @@ from alpaca.trading.requests import GetOptionContractsRequest
 
 from trader.backtest.history import Bar, Store
 from trader.backtest.options_sim import Listed, OptionBar
+from trader.backtest.weekly import Minute
 from trader.brokers.alpaca import DATA_DELAY, _TimeoutAdapter
 from trader.credentials import AlpacaPaperKeys
 
@@ -42,8 +43,9 @@ class AlpacaHistory:
 
     # --- stocks -------------------------------------------------------------------------
 
-    def stocks(self, symbols: Sequence[str], *, refresh: bool = False) -> Store:
-        folder = self._cache / "stocks"
+    def stocks(self, symbols: Sequence[str], *, refresh: bool = False, raw: bool = False) -> Store:
+        """Adjusted prices for returns, or `raw` prices as they traded that day."""
+        folder = self._cache / ("stocks-raw" if raw else "stocks")
         folder.mkdir(parents=True, exist_ok=True)
         today = datetime.now(UTC).date()
         stale = (datetime.now(UTC) - timedelta(hours=20)).timestamp()
@@ -61,7 +63,8 @@ class AlpacaHistory:
                 start=datetime(STOCKS_FROM.year, 1, 1, tzinfo=UTC),
                 end=datetime.now(UTC) - DATA_DELAY,
                 feed=DataFeed.SIP,
-                adjustment=Adjustment.ALL,  # splits and dividends, so returns are fair
+                # Adjusted for splits and dividends, so returns are fair; raw for strikes.
+                adjustment=Adjustment.RAW if raw else Adjustment.ALL,
             )
             data = self._stocks.get_stock_bars(request).data
             for s in missing:
@@ -150,3 +153,89 @@ class AlpacaHistory:
             for d, v in stored.items()
             if first <= date.fromisoformat(d) <= last
         }
+
+    # --- the weekly option study ---------------------------------------------------------
+
+    BATCH = 100
+
+    def _day_cache(self, kind: str, day: date) -> tuple[Path, dict[str, Any]]:
+        path = self._cache / kind / f"{day}.json"
+        return path, (json.loads(path.read_text()) if path.exists() else {})
+
+    def _missing(self, kind: str, symbols: Sequence[str], day: date) -> tuple[Path, dict, list]:
+        path, stored = self._day_cache(kind, day)
+        return path, stored, [s for s in dict.fromkeys(symbols) if s not in stored]
+
+    @staticmethod
+    def _span(day: date, start: time, end: time) -> tuple[datetime, datetime]:
+        return (
+            datetime.combine(day, start, tzinfo=NEW_YORK),
+            datetime.combine(day, end, tzinfo=NEW_YORK),
+        )
+
+    def option_volume(self, symbols: Sequence[str], day: date) -> Mapping[str, float]:
+        path, stored, missing = self._missing("options-volume", symbols, day)
+        for i in range(0, len(missing), self.BATCH):
+            batch = missing[i : i + self.BATCH]
+            start, end = self._span(day, time(0, 0), time(23, 59))
+            data = self._options.get_option_bars(
+                OptionBarsRequest(
+                    symbol_or_symbols=batch, timeframe=TimeFrame.Day, start=start, end=end
+                )
+            ).data
+            for sym in batch:
+                stored[sym] = sum(
+                    float(b.volume) for b in data.get(sym, []) if _ny(b.timestamp) == day
+                )
+        if missing:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(stored))
+        return {s: stored[s] for s in symbols}
+
+    def _minutes(
+        self, kind: str, symbols: Sequence[str], day: date, fetch: Any
+    ) -> dict[str, list[Minute]]:
+        path, stored, missing = self._missing(kind, symbols, day)
+        for i in range(0, len(missing), self.BATCH):
+            batch = missing[i : i + self.BATCH]
+            data = fetch(batch)
+            for sym in batch:
+                stored[sym] = [
+                    [
+                        b.timestamp.astimezone(NEW_YORK).strftime("%H:%M"),
+                        float(b.vwap or b.close),
+                        float(b.volume),
+                    ]
+                    for b in data.get(sym, [])
+                    if _ny(b.timestamp) == day
+                ]
+        if missing:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(stored))
+        return {s: [Minute(time.fromisoformat(t), v, q) for t, v, q in stored[s]] for s in symbols}
+
+    def option_minutes(self, symbols: Sequence[str], day: date) -> Mapping[str, list[Minute]]:
+        start, end = self._span(day, time(9, 30), time(16, 0))
+
+        def fetch(batch: list[str]) -> Any:
+            return self._options.get_option_bars(
+                OptionBarsRequest(
+                    symbol_or_symbols=batch, timeframe=TimeFrame.Minute, start=start, end=end
+                )
+            ).data
+
+        return self._minutes("options-minutes", symbols, day, fetch)
+
+    def stock_minutes(self, symbols: Sequence[str], day: date) -> Mapping[str, list[Minute]]:
+        """Only the last half hour, which is all the study uses. Raw prices, as traded."""
+        start, end = self._span(day, time(15, 30), time(16, 0))
+
+        def fetch(batch: list[str]) -> Any:
+            return self._stocks.get_stock_bars(
+                StockBarsRequest(
+                    symbol_or_symbols=batch, timeframe=TimeFrame.Minute, start=start, end=end,
+                    feed=DataFeed.SIP, adjustment=Adjustment.RAW,
+                )
+            ).data  # fmt: skip
+
+        return self._minutes("stocks-close-minutes", symbols, day, fetch)

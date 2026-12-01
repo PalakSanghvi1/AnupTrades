@@ -96,6 +96,23 @@ class Result:
     def edge(self) -> float:
         return self.mean - self.control_mean
 
+    @property
+    def mean_usd(self) -> float:
+        return statistics.fmean(t.usd for t in self.trades) if self.trades else float("nan")
+
+    @property
+    def control_means(self) -> list[float]:
+        return [self._mean(c) for c in self.control if c]
+
+    @property
+    def beaten_share(self) -> float:
+        m = self.control_means
+        return sum(self.mean > x for x in m) / len(m) if m else float("nan")
+
+    @property
+    def stale_exits(self) -> int:
+        return sum(t.stale_exit for t in self.trades)
+
 
 class _Book:
     """One run's open trades, so the position limits apply."""
@@ -107,10 +124,14 @@ class _Book:
         return sum(t.entered <= day < t.left for t in self.trades)
 
 
-def _choose(history: OptionHistory, store: Store, underlying: str, kind: str, enter: date,
+def _choose(history: OptionHistory, raw: Store, underlying: str, kind: str, enter: date,
             s: Settings) -> Listed | None:  # fmt: skip
-    """The option nearest the stock's opening price, at the first expiry in range."""
-    stock = store.bar(underlying, enter)
+    """The option nearest the stock's opening price, at the first expiry in range.
+
+    `raw` holds prices as they were that day. Adjusted prices are rescaled for later splits and
+    dividends, and would pick the wrong strike.
+    """
+    stock = raw.bar(underlying, enter)
     if stock is None:
         return None
     first, last = enter + timedelta(days=s.dte[0]), enter + timedelta(days=s.dte[1])
@@ -122,14 +143,14 @@ def _choose(history: OptionHistory, store: Store, underlying: str, kind: str, en
     return min(same, key=lambda c: (abs(c.strike - stock.open), c.strike))
 
 
-def _trade(history: OptionHistory, store: Store, calendar: Sequence[date], i: int,
+def _trade(history: OptionHistory, raw: Store, calendar: Sequence[date], i: int,
            underlying: str, kind: str, s: Settings,
            skipped: dict[str, int]) -> Trade | None:  # fmt: skip
     def skip(why: str) -> None:
         skipped[why] = skipped.get(why, 0) + 1
 
     enter = calendar[i + 1]
-    contract = _choose(history, store, underlying, kind, enter, s)
+    contract = _choose(history, raw, underlying, kind, enter, s)
     if contract is None:
         skip("no option in range")
         return None
@@ -162,7 +183,9 @@ def _trade(history: OptionHistory, store: Store, calendar: Sequence[date], i: in
 
 
 def run(rule: RuleOrMaker, store: Store, history: OptionHistory, symbols: Sequence[str],
-        first: date, last: date, s: Settings) -> Result:  # fmt: skip
+        first: date, last: date, s: Settings, raw: Store | None = None) -> Result:  # fmt: skip
+    """`store` (adjusted) drives the picks; `raw` (as traded that day) chooses strikes."""
+    raw = raw or store
     calendar = store.trading_days("SPY")
     window = [d for d in calendar if first <= d <= last]
     stock_settings = StockSettings(picks=s.candidates, min_volume=s.min_stock_volume)
@@ -180,15 +203,15 @@ def run(rule: RuleOrMaker, store: Store, history: OptionHistory, symbols: Sequen
         view = View(store, today)
         names = eligible(store, view, symbols, stock_settings)
         picked = rule.pick(view, names, s.candidates)
-        made = _fill(history, store, calendar, i, picked, kind, s, books[0], result.skipped)
+        made = _fill(history, raw, calendar, i, picked, kind, s, books[0], result.skipped)
         result.trades += made
         for rng, book, bucket in zip(rngs, books[1:], result.control, strict=True):
             randomly = rng.sample(names, min(len(names), s.candidates))
-            bucket += _fill(history, store, calendar, i, randomly, kind, s, book, {}, len(made))
+            bucket += _fill(history, raw, calendar, i, randomly, kind, s, book, {}, len(made))
     return result
 
 
-def _fill(history: OptionHistory, store: Store, calendar: Sequence[date], i: int,
+def _fill(history: OptionHistory, raw: Store, calendar: Sequence[date], i: int,
           names: Sequence[str], kind: str, s: Settings, book: _Book, skipped: dict[str, int],
           limit: int | None = None) -> list[Trade]:  # fmt: skip
     """Enter as many as the limits allow, in order."""
@@ -203,7 +226,7 @@ def _fill(history: OptionHistory, store: Store, calendar: Sequence[date], i: int
             break
         if name in held:
             continue
-        t = _trade(history, store, calendar, i, name, kind, s, skipped)
+        t = _trade(history, raw, calendar, i, name, kind, s, skipped)
         if t is not None:
             made.append(t)
             book.trades.append(t)
