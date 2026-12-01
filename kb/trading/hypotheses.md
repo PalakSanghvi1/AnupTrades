@@ -16,12 +16,12 @@ Rules:
 | H-000 | Control: random picks | Yardstick | – | – |
 | H-001 | Recent losers bounce | **Failed** on history, 2026-11-25 | – | – |
 | H-002 | Recent losers bounce when the market is nervous | Untested | 0 | 0 |
-| H-003 | Cheap options beat expensive ones | Untested | 0 | 0 |
+| H-003 | Cheap options beat expensive ones | **Failed** first test, 2026-12-01 | – | – |
 | H-004 | Selling expensive options with a limit | Untested | 0 | 0 |
 | H-005 | Drift after an earnings surprise | Untested | 0 | 0 |
 | H-006 | Debit spreads beat single options for the same view | Untested | 0 | 0 |
 | H-007 | The agent's research beats random | Untested, paper only | 0 | 0 |
-| H-008 | Recent losers bounce, traded with calls | Untested | 0 | 0 |
+| H-008 | Recent losers bounce, traded with calls | **Failed** on history, 2026-12-01 | – | – |
 
 ## H-000 Control: random picks
 
@@ -77,6 +77,19 @@ Rules:
 - **Wrong if:** at a 3% price gap its average result after costs isn't above zero, or random
   calls do as well more than 5% of the time, or it loses money at a 6% gap.
 - **Known weakness:** the implied volatility ignores dividends and early exercise.
+- **Result, 2026-12-01** (test 10, explore period, February 2024 to September 2025):
+  167 calls averaged **+11.3%** per trade at a 3% gap and +8.1% at 6%. Random calls averaged
+  +5.3% and +2.2%. Random runs did as well **14.9%** of the time, and the limit was 5%.
+  **Failed** by the rule written above. The lead over random is about 6 points, and luck
+  explains a lead that size about one time in seven.
+- **Why that isn't proof either way:** with about 170 trades, random runs spread so widely that
+  only a lead of roughly 10 points per trade would pass. A smaller real edge would be missed.
+  Under the rules, H-003 isn't retried on the same data with changes. A new version needs its
+  own entry and its own test.
+- **Hypothesis, not a lesson:** past earnings dates aren't in the study, so it includes trades
+  held through earnings, which the agent never makes. Stocks that just jumped on earnings have
+  high realized volatility and falling implied volatility, so H-003's top picks may be mostly
+  those. That would need checking before any new version.
 
 ## H-004 Selling expensive options with a limit
 
@@ -136,12 +149,31 @@ Rules:
   stock's price, 21 to 45 days out, for the 3 biggest fallers on Tuesday; hold 5 trading days.
 - **Wrong if:** same test as H-003.
 - **Expectation:** it will probably fail.
+- **Result, 2026-12-01** (test 9, explore period): 238 calls averaged **-3.2%** per trade at a
+  3% gap and -5.7% at 6%. Random calls averaged +1.7% and -1.3%. Random runs did as well 88% of
+  the time. **Failed** on every count. Calls on the week's biggest fallers did worse than random
+  calls.
 
 ## D-002 Random calls and puts (a baseline, not an idea)
 
 - **What:** how much a call or put chosen at random from the screen gains or loses under the
   owner's rules, at a 3% and a 6% price gap, in the weekly option study below.
 - **Why:** this is the bar every option idea must clear.
+- **Result, 2026-12-01** (test 8, explore period, February 2024 to September 2025, 85 weeks).
+  Average per trade for random picks, after the price gap:
+
+  | | 3% gap | 6% gap | Middle 90% of random runs (3% gap) |
+  |---|---|---|---|
+  | Calls, 5 days | +1.5% | -1.4% | -5.1% to +8.1% |
+  | Calls, 10 days | +3.6% | +0.5% | -6.4% to +14.4% |
+  | Puts, 5 days | -4.3% | -7.1% | -10.0% to +1.3% |
+  | Puts, 10 days | 0.0% | -2.8% | -10.5% to +10.3% |
+
+  About a third of random trades made money; the winners were larger than the losers. Calls did
+  better than puts because stocks mostly rose in this period, not because calls are better.
+  The fixed scramble that stood in for an idea landed among the random runs in all 8 cases
+  (random did as well 6% to 90% of the time), so the comparison looks fair.
+  Test 7 ran the same baseline on the code before the review fixes and is superseded.
 
 ## The weekly option study (how H-003, H-008 and D-002 are tested)
 

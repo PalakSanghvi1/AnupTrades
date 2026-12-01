@@ -472,6 +472,8 @@ Rules, so history doesn't fool us:
 
 Status 2026-11-25: the stock version is built and meets the "done when" list. The useless rule showed no edge (test 3), a peeking rule is caught by tests, and H-001 went through all three periods and failed. `trader backtest IDEA --period ...` runs an idea. **Still open in the first item:** the option version is built and tested on made-up prices, but hasn't been run on Alpaca's past option prices yet.
 
+Status 2026-12-01: the weekly option study runs on Alpaca's past option prices with the owner's limits (single options, $400 a trade, 21 to 45 days to expiry, 3 new and 5 open, one per stock). Codex reviewed it twice; 8 of its 15 points were fixed. Explore-period results: H-008 failed, H-003 failed (a 6-point lead over random that luck explains 15% of the time), and the random baseline is in `hypotheses.md` (D-002). **Still open in the first item:** past earnings dates, so the study can leave out trades held through earnings as the risk engine does.
+
 Learned while building it:
 
 - One random scramble against 20 random runs is too twitchy a fairness check. The tester check now runs 30 scrambles against 100 random runs.

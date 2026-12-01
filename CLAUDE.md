@@ -45,6 +45,7 @@ uv run pytest                  # tests
 uv run ruff check .            # lint
 uv run trader --help           # list commands
 uv run trader check-config     # validate config/ and show the active limits
+uv run trader backtest H-003 --period explore   # run a written-down idea on past prices (logged first)
 ```
 
 Read-only, using the paper account: `trader status`, `quote`, `chain`, `screen`, `news`.
