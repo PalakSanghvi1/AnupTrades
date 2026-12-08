@@ -40,8 +40,8 @@ lower one.
   often isn't the same as making money.
 - **A string of small wins feels like skill.** It may just be the rare loss that hasn't happened.
 - **Early assignment.** On a sold call it's most likely just before the ex-dividend date. You
-  would owe 100 shares while still owning the other call. Trading halts, and you'd sort out the
-  shares at Alpaca.
+  would owe 100 shares while still owning the other call. Trading halts, and you'd close the
+  shares with `trader close-stock`.
 - **Right at the strike near expiry** you can't know whether you'll be assigned until the next
   trading day.
 

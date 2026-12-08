@@ -14,7 +14,7 @@ from trader.brokers.alpaca import AlpacaPaper
 from trader.brokers.alpaca_orders import AlpacaPaperTrading
 from trader.brokers.base import BrokerError, OrderRejected
 from trader.credentials import AlpacaPaperKeys
-from trader.models import OrderTicket, TicketLeg
+from trader.models import OrderTicket, StockTicket, TicketLeg
 
 D = Decimal
 PID = "P-2026-11-30-001"
@@ -96,7 +96,7 @@ def test_it_only_connects_to_paper_and_never_resends():
 
 
 def test_the_read_only_adapter_still_cannot_trade():
-    for name in ("submit", "cancel", "find_order", "activities"):
+    for name in ("submit", "submit_stock", "cancel", "find_order", "activities"):
         assert not hasattr(AlpacaPaper, name)
 
 
@@ -155,6 +155,32 @@ def test_a_clear_refusal_is_a_rejection(broker, api, code):
     api.error = api_error(code, "insufficient buying power")
     with pytest.raises(OrderRejected, match="insufficient buying power"):
         broker.submit(ticket())
+
+
+SID = "S-2026-11-30-001"
+
+
+@pytest.mark.parametrize("side", ["sell", "buy"])
+def test_closing_stock_is_a_plain_day_limit_order(broker, api, side):
+    api.answer = placed(client_order_id=SID, symbol="AAPL", side=NS(value=side))
+    order = broker.submit_stock(
+        StockTicket(client_order_id=SID, symbol="AAPL", side=side, qty=100, limit_price=D("19.80"))
+    )
+    (r,) = api.sent
+    assert (r.symbol, r.qty, r.side.value, r.limit_price) == ("AAPL", 100, side, 19.80)
+    assert (r.type.value, r.time_in_force.value) == ("limit", "day")
+    assert r.client_order_id == SID
+    assert not r.extended_hours  # regular hours only
+    assert r.position_intent is None and r.order_class is None  # not an option order
+    assert order.client_order_id == SID and order.legs[0].symbol == "AAPL"
+
+
+def test_a_refused_stock_order_is_a_rejection(broker, api):
+    api.error = api_error(403, "not allowed")
+    with pytest.raises(OrderRejected, match="not allowed"):
+        broker.submit_stock(
+            StockTicket(client_order_id=SID, symbol="AAPL", side="sell", qty=1, limit_price=D(1))
+        )
 
 
 @pytest.mark.parametrize(

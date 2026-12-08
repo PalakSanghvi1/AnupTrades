@@ -48,8 +48,13 @@ SKIP_HOOKS = re.compile(
     r"(?i)\bgit\b[^;&|\n]*(?:--no-verify|core\.hookspath)|\bgit\b[^;&|\n]*\bcommit\b[^;&|\n]*\s-n\b"
 )
 HOOK_SETUP = re.compile(r"(?i)^\s*git config(?: --local)? core\.hookspath \.githooks\s*$")
+# The `trader` command however it's started (the script, the .exe or the module), then the
+# subcommand, quoted or not, perhaps after `--`.
+TRADER = r"""\btrader(?:\.exe|\.cli|[\\/]+cli(?:\.py)?)?["']?(?:\s+--)?\s+["']?"""
 # Only the owner clears a halt.
-RESUME = re.compile(r"(?i)\btrader(?:\.exe)?[\"']?\s+resume\b")
+RESUME = re.compile(rf"(?i){TRADER}resume\b")
+# Only the owner closes stock left by an assignment.
+CLOSE_STOCK = re.compile(rf"(?i){TRADER}close-stock\b")
 # The records are written by the `trader` command only. Proposals are the agent's to write.
 RECORDS = re.compile(r"(?i)(?<![\w.-])state[\\/]+(?!proposals\b)[\w*.]")
 WRITES = re.compile(
@@ -120,6 +125,8 @@ def check_shell(command: str, who: str) -> None:
         raise Block("orders go through the `trader` CLI only")
     if RESUME.search(command):
         raise Block("only the owner can resume trading, from their own terminal")
+    if CLOSE_STOCK.search(command):
+        raise Block("only the owner can close stock, from their own terminal")
     if DOT_ENV.search(command):
         raise Block("shell commands can't touch .env, so a key is never printed")
     if SKIP_HOOKS.search(command) and not HOOK_SETUP.match(command):

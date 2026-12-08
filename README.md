@@ -64,6 +64,7 @@ a live trade.
 | `uv run trader reconcile` | Compares our records with Alpaca's. Any difference halts trading |
 | `uv run trader halt REASON` | **Stops everything** and cancels waiting orders. Open positions stay |
 | `uv run trader resume` | Clears a halt. Only works from your own terminal, not for Claude |
+| `uv run trader close-stock AAPL` | Closes stock left by an assignment (all of it, or `--qty 50`). Your terminal only. Afterwards, resume when you're satisfied |
 | `uv run pytest` | Runs the tests |
 | `uv run ruff check .` | Checks the code style |
 

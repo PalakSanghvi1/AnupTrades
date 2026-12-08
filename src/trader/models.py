@@ -20,6 +20,7 @@ class _Model(BaseModel):
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Ticker = Annotated[str, Field(pattern=r"^[A-Z]{1,5}(\.[A-Z])?$")]
 ProposalId = Annotated[str, Field(pattern=r"^P-\d{4}-\d{2}-\d{2}-\d{3}$")]
+StockOrderId = Annotated[str, Field(pattern=r"^S-\d{4}-\d{2}-\d{2}-\d{3}$")]
 Price = Annotated[Decimal, Field(gt=0)]
 Money = Decimal
 Qty = Annotated[int, Field(gt=0)]
@@ -337,3 +338,47 @@ class Event(_Model):
     kind: Literal["assignment", "exercise", "expiration", "stock_trade", "unknown"]
     symbol: Text
     qty: int  # as the broker reports it
+
+
+# --- closing stock left by an assignment or exercise ------------------------------------
+
+StockStatus = Literal["submitted", "working", "partial", "filled", "cancelled", "rejected"]
+STOCK_WORKING: frozenset[str] = frozenset({"submitted", "working", "partial"})
+
+
+class StockTicket(_Model):
+    """One limit order for stock, good for the day, regular hours only. It only closes stock."""
+
+    client_order_id: StockOrderId
+    symbol: Ticker
+    side: Literal["buy", "sell"]
+    qty: Qty
+    limit_price: Price
+
+
+class StockOrder(_Model):
+    """One line in state/stock_orders.jsonl. The newest line for an id is where it stands."""
+
+    id: StockOrderId
+    at: AwareDatetime
+    symbol: Ticker
+    side: Literal["buy", "sell"]  # sell closes long stock, buy closes short stock
+    qty: Qty
+    limit_price: Price
+    reference_price: Price  # the last trade when the order was sent
+    status: StockStatus
+    filled_qty: Annotated[int, Field(ge=0)] = 0
+    avg_price: Annotated[Decimal, Field(ge=0)] | None = None
+    broker_order_id: str | None = None
+    by: Text
+    reason: str = ""
+
+    @model_validator(mode="after")
+    def _adds_up(self) -> Self:
+        if self.filled_qty > self.qty:
+            raise ValueError("more filled than ordered")
+        if self.status == "filled" and self.filled_qty != self.qty:
+            raise ValueError("a filled order must show every share")
+        if self.filled_qty and self.avg_price is None:
+            raise ValueError("a fill needs a price")
+        return self

@@ -156,9 +156,33 @@ def test_committing_a_secret_is_blocked_before_git_runs(monkeypatch):
         "CLAUDECODE= uv run trader resume",
         "env -u CLAUDECODE .venv/Scripts/trader.exe resume",
         "& 'trader' resume",
+        'uv run trader "resume"',
+        "trader -- resume",
+        "uv run python -m trader.cli resume",
+        "python src\\trader\\cli.py resume --reset-high",
     ],
 )
 def test_no_agent_can_clear_a_halt(command):
+    for tool in ("Bash", "PowerShell"):
+        assert decide(tool, BUILDER, command=command) == "block"
+        assert decide(tool, TRADER, command=command) == "block"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "trader close-stock AAPL",
+        "uv run trader close-stock AAPL --qty 50",
+        "CLAUDECODE= uv run trader close-stock AAPL",
+        "& 'trader' close-stock AAPL",
+        ".venv/Scripts/trader.exe close-stock AAPL",
+        'uv run trader "close-stock" AAPL',
+        "trader -- close-stock AAPL",
+        "uv run python -m trader.cli close-stock AAPL",
+        "python src/trader/cli.py 'close-stock' AAPL",
+    ],
+)
+def test_no_agent_can_close_stock(command):
     for tool in ("Bash", "PowerShell"):
         assert decide(tool, BUILDER, command=command) == "block"
         assert decide(tool, TRADER, command=command) == "block"

@@ -16,6 +16,13 @@ class NotOwner(Exception):
     """Only the owner may do this, from their own terminal."""
 
 
+def require_owner(what: str, env: Mapping[str, str] = os.environ) -> None:
+    """Refuse when an agent's shell is running this. The guard hook blocks it as well."""
+    # Present at all counts, so blanking a marker (CLAUDECODE= ...) doesn't get past.
+    if any(name in env for name in AGENT_MARKERS) or env.get("TRADER_ROLE") == "trader":
+        raise NotOwner(f"only the owner can {what}, from their own terminal")
+
+
 class Halts:
     def __init__(self, state: Path) -> None:
         self._path = state / "halt.json"
@@ -68,8 +75,7 @@ class Halts:
 
     def resume(self, *, at: datetime, env: Mapping[str, str] = os.environ) -> str | None:
         """Clear the halt. Returns what was cleared, or None if nothing was halted."""
-        if any(env.get(name) for name in AGENT_MARKERS) or env.get("TRADER_ROLE") == "trader":
-            raise NotOwner("only the owner can resume, from their own terminal")
+        require_owner("resume", env)
         why = self.active()
         if why is None:
             return None

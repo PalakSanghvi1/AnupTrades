@@ -13,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from trader.models import (
+    STOCK_WORKING,
     AccountSnapshot,
     Action,
     Event,
@@ -21,6 +22,7 @@ from trader.models import (
     Order,
     Proposal,
     State,
+    StockOrder,
 )
 from trader.risk.context import NEW_YORK, OpenTrade
 from trader.risk.structure import Unclassifiable, analyze
@@ -93,6 +95,32 @@ class Ledger:
 
     def events(self) -> list[Event]:
         return self._read("events.jsonl", Event)
+
+    def stock_orders(self) -> dict[str, StockOrder]:
+        """Where each stock order stands: its newest line, oldest order first."""
+        out: dict[str, StockOrder] = {}
+        for n, row in enumerate(self._read("stock_orders.jsonl", StockOrder), 1):
+            before = out.get(row.id)
+            if before is not None and (
+                (row.symbol, row.side, row.qty, row.limit_price)
+                != (before.symbol, before.side, before.qty, before.limit_price)
+                or row.filled_qty < before.filled_qty
+                or before.status not in STOCK_WORKING
+            ):
+                raise LedgerError(f"stock_orders.jsonl line {n} doesn't follow from the one before")
+            out[row.id] = row
+        return out
+
+    def add_stock_order(self, row: StockOrder) -> None:
+        self._append("stock_orders.jsonl", row)
+
+    def next_stock_order_id(self, day: date) -> str:
+        prefix = f"S-{day:%Y-%m-%d}-"
+        used = [int(i[-3:]) for i in self.stock_orders() if i.startswith(prefix)]
+        number = 1 + max(used, default=0)
+        if number > 999:
+            raise LedgerError(f"too many stock orders on {day}")
+        return f"{prefix}{number:03d}"
 
     def add_fill(self, fill: Fill) -> None:
         self._append("fills.jsonl", fill)
@@ -186,6 +214,10 @@ class Ledger:
                 # Assignment, exercise and expiration always move a position toward zero.
                 gone = min(abs(step.qty), abs(before))
                 held[step.symbol] = before - gone if before > 0 else before + gone
+        # Stock is only ever added or taken away, so the order doesn't matter.
+        for row in self.stock_orders().values():
+            change = row.filled_qty if row.side == "buy" else -row.filled_qty
+            held[row.symbol] = held.get(row.symbol, 0) + change
         return {s: q for s, q in held.items() if q}
 
     def open_trades(self) -> list[OpenTrade]:

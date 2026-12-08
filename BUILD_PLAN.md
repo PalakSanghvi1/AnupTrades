@@ -415,18 +415,18 @@ Carried forward:
 - [x] Max loss computed from legs for every allowed strategy; anything it can't classify is rejected.
 - [x] `trader propose`, `trader execute`, `trader approve`, `trader decline`, `trader reconcile`, `trader halt`, `trader resume` (resume is owner-only).
 - [x] Ledger with pessimistic fills; drawdown and loss halts.
-- [ ] Assignment, exercise, and expiration handling. Alpaca doesn't push assignment events over its websocket, so poll for them.
+- [x] Assignment, exercise, and expiration handling. Alpaca doesn't push assignment events over its websocket, so poll for them.
 
 *Done when:* tests cover every limit in `risk_limits.yaml`; a hand-written proposal goes through to a paper fill and shows up in the ledger; a deliberately bad proposal for each rule is rejected with a clear reason; forcing a ledger mismatch triggers a halt.
 
-Status 2026-11-25: built, with 1,009 tests. A deliberately bad proposal for every rule is rejected, and a forced mismatch halts (both in tests). A real NVDA option was checked live and failed only the market-closed and old-quote rules. **Still to do before this phase is done:** the owner sends the first paper order during market hours, and closing stock after an assignment.
+Status 2026-11-25: built, with 1,009 tests. A deliberately bad proposal for every rule is rejected, and a forced mismatch halts (both in tests). A real NVDA option was checked live and failed only the market-closed and old-quote rules. **Still to do before this phase is done:** the owner sends the first paper order during market hours. (Closing stock after an assignment was built on 2026-12-08.)
 
 How it behaves:
 
 - **During a drawdown halt, closes that reduce risk can still go out** (owner, 2026-11-25); new trades wait until the owner resumes. Every other halt (the owner's own `trader halt`, a records mismatch, an unknown order, fill or event, an assignment, an order whose fate isn't known, or a halt file that can't be read) blocks everything. The daily and weekly loss stops block new trades only.
 - **A trade can be closed the day it opened** (owner, 2026-11-25). Alpaca's pages say the pattern-day-trader rule and its $25,000 minimum were removed; our trades are fully covered by cash, so its new intraday margin rule shouldn't apply.
 - **Rolls and adjustments aren't built.** Close the trade, then open a new one.
-- **Assignment or exercise** is recorded from Alpaca's activity feed and halts trading. Closing the resulting stock isn't built; until it is, the owner closes it at Alpaca.
+- **Assignment or exercise** is recorded from Alpaca's activity feed and halts trading. The owner closes any resulting stock with `trader close-stock TICKER` (built 2026-12-08), from their own terminal; Claude can't run it. It works during any halt, leaves the halt in place, and refuses if our records and Alpaca's disagree about that stock, if another order on it is waiting, or if the market is closed. It sends a day limit order 1% through the last trade (`--limit` may go up to 10%), regular hours only, written to `state/stock_orders.jsonl` before it's sent and never sent twice. Not yet tried with a real assignment.
 - **Extra rules added:** the agent's stated maximum loss must match the real one within $1; a limit price can't be more than 10% away from the market on the costly side; new trades keep 5 days clear of an earnings estimate, or 14 if the date isn't a trading day.
 - **Orders are written down before they're sent**, and carry the proposal id. An order whose fate isn't known halts trading and is never sent again.
 - A proposal that closes a trade names it in a new field, `closes`.

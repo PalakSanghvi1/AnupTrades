@@ -22,7 +22,7 @@ from trader.config import PROJECT_ROOT, Config, ConfigError, load_config
 from trader.credentials import CredentialsError, alpaca_paper_keys, finnhub_key
 from trader.data.company import CompanyDataError, CompanyFacts, CompanyResearch, Fundamentals
 from trader.data.screen import contract_problems, expiry_window, screen, universe_problem
-from trader.execution.executor import ProposalError
+from trader.execution.executor import ProposalError, StockCloseRefused
 from trader.execution.halts import Halts, NotOwner
 from trader.ledger.lock import LockHeld
 from trader.ledger.store import Ledger, LedgerError
@@ -413,6 +413,22 @@ def _idea(text: str) -> str:
     return idea
 
 
+def _shares(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError("choose a whole number of shares, 1 or more")
+    return int(text)
+
+
+def _price(text: str) -> Decimal:
+    try:
+        price = Decimal(text)
+    except ArithmeticError:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a price") from None
+    if not price.is_finite() or price <= 0:
+        raise argparse.ArgumentTypeError("a price has to be above zero")
+    return price
+
+
 def _news_limit(text: str) -> int:
     if not text.isdigit() or not 1 <= int(text) <= 50:
         raise argparse.ArgumentTypeError("choose a number from 1 to 50")
@@ -456,6 +472,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     back = add("resume", _writes("resume"), "clear a halt (owner only, from your own terminal)")
     back.add_argument("--reset-high", action="store_true", help="restart the 10%% drawdown count")
+    stock = add(
+        "close-stock", _writes("close_stock"),
+        "close stock left by an assignment (owner only, from your own terminal)",
+    )  # fmt: skip
+    stock.add_argument("symbol", type=_ticker, metavar="TICKER")
+    stock.add_argument("--qty", type=_shares, help="how many shares (default: all of them)")
+    stock.add_argument(
+        "--limit", type=_price, help="your own limit price (default: 1%% through the last trade)"
+    )
     listing = add("proposals", _writes("proposals"), "list proposals in progress")
     listing.add_argument("--all", action="store_true", help="include finished ones")
     news = add("news", _news, "recent headlines for one stock")
@@ -497,7 +522,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except runner.HistoryError as e:
         print(f"DATA ERROR: the test is logged as started, with no result.\n{e}", file=sys.stderr)
         return EXIT_BROKER
-    except (ProposalError, NotOwner, TestRefused, Peeking, LookAheadError) as e:
+    except (ProposalError, NotOwner, TestRefused, Peeking, LookAheadError, StockCloseRefused) as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return EXIT_REFUSED
 

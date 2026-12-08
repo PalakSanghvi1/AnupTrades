@@ -5,18 +5,21 @@ carries the proposal's id, so a crash or a lost answer can never send the same t
 """
 
 import json
+import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Literal
 
 from trader.brokers.base import BrokerError, OrderRejected, TradingBroker
 from trader.config import Config
 from trader.data.company import CompanyData, CompanyDataError
-from trader.execution.halts import Halts
+from trader.execution.halts import Halts, require_owner
 from trader.ledger.store import WORKING, Ledger, LedgerError, new_york_date, occ_symbol
 from trader.models import (
+    STOCK_WORKING,
     AccountSnapshot,
     Action,
     BrokerOrder,
@@ -25,9 +28,12 @@ from trader.models import (
     OrderTicket,
     Proposal,
     State,
+    StockOrder,
+    StockStatus,
+    StockTicket,
     TicketLeg,
 )
-from trader.risk import rules
+from trader.risk import ceilings, rules
 from trader.risk.context import Context
 from trader.risk.engine import Verdict, evaluate
 
@@ -44,6 +50,9 @@ ACTIVITY_WINDOW = timedelta(days=60)
 # How far back to look for the account's highest daily close, the first time.
 HISTORY_FOR_HIGH = timedelta(days=365)
 BY_SETTINGS = "settings: approval not required"
+# Closing stock: how far through the last trade the limit goes by default, so it fills at once.
+STOCK_THROUGH = Decimal("0.01")
+CENT = Decimal("0.01")
 
 
 class ProposalError(Exception):
@@ -52,6 +61,29 @@ class ProposalError(Exception):
 
 class UnknownFill(Exception):
     """The broker says an order filled, but not at what price or how much."""
+
+
+class StockCloseRefused(Exception):
+    """Closing this stock isn't safe right now. Nothing was sent."""
+
+
+def stock_limit(side: Literal["buy", "sell"], last: Decimal, chosen: Decimal | None) -> Decimal:
+    """The limit for closing stock. By default 1% through the last trade, rounded the way that
+    keeps it marketable. An owner's own limit may be at most 10% through, on the costly side."""
+    if chosen is None:
+        if side == "sell":
+            return (last * (1 - STOCK_THROUGH)).quantize(CENT, ROUND_FLOOR)
+        return (last * (1 + STOCK_THROUGH)).quantize(CENT, ROUND_CEILING)
+    if chosen <= 0 or chosen != chosen.quantize(CENT):
+        raise StockCloseRefused("the limit has to be a price in whole cents")
+    through = (last - chosen if side == "sell" else chosen - last) / last * 100
+    most = ceilings.MAX_LIMIT_FROM_MARKET_PCT
+    if through > most:
+        raise StockCloseRefused(
+            f"a limit of {rules.usd(chosen)} is {through:.1f}% through the last trade of "
+            f"{rules.usd(last)}; the most allowed is {most}%"
+        )
+    return chosen
 
 
 @dataclass(frozen=True)
@@ -380,7 +412,7 @@ class Executor:
     # --- keeping up with the broker -----------------------------------------------------
 
     def sync(self) -> None:
-        """Bring every order that isn't finished up to date."""
+        """Bring every order that isn't finished up to date. Option orders first."""
         for proposal_id, state in self._ledger.states().items():
             if state not in WORKING:
                 continue
@@ -392,6 +424,7 @@ class Executor:
                     proposal_id, State.CANCELLED, by="executor", at=self._now(),
                     reason="the broker has no such order",
                 )  # fmt: skip
+        self._sync_stock()
 
     def _record(self, proposal_id: str, order: BrokerOrder) -> None:
         try:
@@ -486,6 +519,9 @@ class Executor:
                 by="reconcile", at=at,
             )  # fmt: skip
         ours = {pid for pid, state in self._ledger.states().items() if state in WORKING}
+        ours |= {
+            sid for sid, row in self._ledger.stock_orders().items() if row.status in STOCK_WORKING
+        }
         strays = [
             o.client_order_id for o in self._broker.open_orders() if o.client_order_id not in ours
         ]
@@ -570,9 +606,149 @@ class Executor:
     def halt(self, reason: str, *, by: str) -> None:
         """Stop everything, then cancel any order still waiting."""
         self._halts.set("manual", reason, by=by, at=self._now())
+        # Option orders first, so a problem reading the stock record can't keep them working.
         for proposal_id, state in self._ledger.states().items():
             if state in WORKING:
-                order = self._broker.find_order(proposal_id)
-                if order is not None and order.status in ("working", "partial"):
-                    self._broker.cancel(order.broker_order_id)
+                self._cancel_if_working(proposal_id)
+        for sid, row in self._ledger.stock_orders().items():
+            if row.status in STOCK_WORKING:
+                self._cancel_if_working(sid)
         self.sync()
+
+    def _cancel_if_working(self, client_order_id: str) -> None:
+        order = self._broker.find_order(client_order_id)
+        if order is not None and order.status in ("working", "partial"):
+            self._broker.cancel(order.broker_order_id)
+
+    # --- closing stock left by an assignment or exercise --------------------------------
+
+    def close_stock(self, symbol: str, *, qty: int | None = None, limit: Decimal | None = None,
+                    env: Mapping[str, str] = os.environ) -> StockOrder:  # fmt: skip
+        """The owner's order to close stock. Works during any halt, since it only reduces risk,
+        and leaves the halt in place. Refuses whenever the records or the market look wrong."""
+        require_owner("close stock", env)
+        self.reconcile()
+        held = [x for x in self._broker.positions() if x.symbol == symbol]
+        if any(x.asset != "stock" for x in held):
+            raise StockCloseRefused(f"{symbol} isn't stock")
+        actual = sum(x.qty for x in held)
+        if actual == 0:
+            raise StockCloseRefused(f"there's no {symbol} stock to close")
+        expected = self._ledger.expected_positions().get(symbol, 0)
+        if expected != actual:
+            raise StockCloseRefused(
+                f"our records say {expected} {symbol} shares and the broker says {actual}. "
+                "Close it at Alpaca instead, then run `trader reconcile`"
+            )
+        size = abs(actual) if qty is None else qty
+        if not 0 < size <= abs(actual):
+            raise StockCloseRefused(f"{size} shares isn't between 1 and the {abs(actual)} held")
+        mine = self._ledger.stock_orders().values()
+        if any(row.symbol == symbol and row.status in STOCK_WORKING for row in mine):
+            raise StockCloseRefused(f"an earlier order to close {symbol} is still working")
+        if any(leg.symbol == symbol for o in self._broker.open_orders() for leg in o.legs):
+            raise StockCloseRefused(f"an order on {symbol} is already waiting at the broker")
+        if not self._broker.account().can_trade:
+            raise StockCloseRefused("the account can't trade right now")
+        clock = self._broker.clock()
+        now = self._now()
+        if not clock.is_open:
+            raise StockCloseRefused("the market is closed")
+        if now > clock.next_close - CUTOFF_BEFORE_CLOSE:
+            raise StockCloseRefused("it's too close to the close to send an order")
+        trade = self._broker.last_trades([symbol]).get(symbol)
+        most = self._config.risk.orders.max_quote_age_seconds
+        if trade is None or not -5 <= (now - trade.at).total_seconds() <= most:
+            raise StockCloseRefused(
+                f"{symbol} hasn't traded in the last {most} seconds to price it"
+            )
+        if trade.price < 1:
+            raise StockCloseRefused(f"{symbol} is priced under $1; close it at Alpaca")
+        side: Literal["buy", "sell"] = "sell" if actual > 0 else "buy"
+        row = StockOrder(
+            id=self._ledger.next_stock_order_id(new_york_date(now)),
+            at=now,
+            symbol=symbol,
+            side=side,
+            qty=size,
+            limit_price=stock_limit(side, trade.price, limit),
+            reference_price=trade.price,
+            status="submitted",
+            by="owner",
+        )
+        # Recorded before it's sent, so it can never be sent again.
+        self._ledger.add_stock_order(row)
+        ticket = StockTicket(
+            client_order_id=row.id, symbol=symbol, side=side, qty=size, limit_price=row.limit_price
+        )
+        try:
+            order = self._broker.submit_stock(ticket)
+        except BrokerError as problem:
+            try:
+                found = self._broker.find_order(row.id)
+            except BrokerError:
+                found = None
+            if found is None and isinstance(problem, OrderRejected):
+                self._stock_step(row, "rejected", reason=str(problem))
+                return self._ledger.stock_orders()[row.id]
+            if found is None:
+                self._halts.set(
+                    "order_unknown", f"whether {row.id} reached the broker isn't known ({problem})",
+                    by="executor", at=self._now(),
+                )  # fmt: skip
+                return row
+            order = found
+        self._record_stock(row.id, order)
+        for _ in range(self._polls):
+            if self._ledger.stock_orders()[row.id].status not in STOCK_WORKING:
+                break
+            self._sleep(POLL_SECONDS)
+            self._sync_stock()
+        return self._ledger.stock_orders()[row.id]
+
+    def _stock_step(self, row: StockOrder, status: StockStatus, **changes: object) -> None:
+        # Built afresh, not copied, so every check on the record runs again.
+        data = {**row.model_dump(), "status": status, "at": self._now(), **changes}
+        self._ledger.add_stock_order(StockOrder.model_validate(data))
+
+    def _sync_stock(self) -> None:
+        for sid, row in self._ledger.stock_orders().items():
+            if row.status not in STOCK_WORKING:
+                continue
+            order = self._broker.find_order(sid)
+            if order is not None:
+                self._record_stock(sid, order)
+            elif self._now() - row.at > GIVE_UP:
+                self._stock_step(row, "cancelled", reason="the broker has no such order")
+
+    def _record_stock(self, sid: str, order: BrokerOrder) -> None:
+        row = self._ledger.stock_orders()[sid]
+        legs = order.legs
+        if len(legs) > 1 or any(x.symbol != row.symbol or x.side != row.side for x in legs):
+            return self._stock_unknown(sid, "the broker's order doesn't match it")
+        filled = legs[0].qty if legs else 0
+        price = legs[0].avg_price if legs else None
+        if filled < row.filled_qty or filled > row.qty or (filled and price is None):
+            return self._stock_unknown(sid, "the quantity or price filled isn't known")
+        if order.status == "filled" and filled != row.qty:
+            return self._stock_unknown(sid, "it shows as filled, but not every share")
+        status: StockStatus = {
+            "working": "working" if not filled else "partial",
+            "partial": "partial",
+            "filled": "filled",
+            "cancelled": "cancelled",
+            "rejected": "rejected" if not filled else "cancelled",
+        }[order.status]  # type: ignore[assignment]
+        reason = "the broker rejected the order" if status == "rejected" else row.reason
+        same = (status, filled, price, order.broker_order_id) == (
+            row.status, row.filled_qty, row.avg_price, row.broker_order_id
+        )  # fmt: skip
+        if not same:
+            self._stock_step(
+                row, status, filled_qty=filled, avg_price=price,
+                broker_order_id=order.broker_order_id, reason=reason,
+            )  # fmt: skip
+        return None
+
+    def _stock_unknown(self, sid: str, why: str) -> None:
+        self._halts.set("unknown_fill", f"{sid}: {why}", by="executor", at=self._now())

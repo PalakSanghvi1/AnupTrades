@@ -1,4 +1,5 @@
-"""The commands that write state: propose, approve, decline, execute, reconcile, halt, resume."""
+"""The commands that write state: propose, approve, decline, execute, reconcile, halt, resume,
+close-stock."""
 
 import argparse
 import os
@@ -11,7 +12,7 @@ from trader.brokers.base import BrokerError, TradingBroker
 from trader.config import Config
 from trader.credentials import alpaca_paper_keys
 from trader.execution.executor import Executor, ProposalError
-from trader.execution.halts import AGENT_MARKERS, Halts
+from trader.execution.halts import AGENT_MARKERS, Halts, require_owner
 from trader.ledger.lock import state_lock
 from trader.ledger.store import Ledger
 from trader.models import State
@@ -155,6 +156,41 @@ def resume(config: Config, args: argparse.Namespace, state: Path, companies: obj
     return EXIT_OK
 
 
+def close_stock(config: Config, args: argparse.Namespace, state: Path, companies: object) -> int:
+    """Owner only: close stock left by an assignment or exercise."""
+    require_owner("close stock")  # before any key, lock or broker
+    with _executor(config, state, companies) as ex:
+        row = ex.close_stock(args.symbol, qty=args.qty, limit=args.limit)
+        halt = Halts(state).active()
+    verb = "Sold" if row.side == "sell" else "Bought back"
+    what = "sell" if row.side == "sell" else "buy back"
+    print(f"{row.id}: an order to {what} {row.qty} {row.symbol}, limit {usd(row.limit_price)} "
+          f"(last trade {usd(row.reference_price)}).")  # fmt: skip
+    if row.status == "filled":
+        print(f"{verb} all {row.qty} shares at {usd(row.avg_price or 0)} on average.")
+    elif row.status in ("working", "partial"):
+        print(f"{row.filled_qty} of {row.qty} filled so far. The rest waits until it fills or the "
+              "market closes; `trader reconcile` records what happens.")  # fmt: skip
+    elif row.status == "submitted" and halt and f"{row.id}:" in halt:
+        print("Alpaca has the order, but what filled isn't clear, so trading is halted. Check "
+              "Alpaca before doing anything else.")  # fmt: skip
+    elif row.status == "submitted":
+        print("Whether the order reached Alpaca isn't known, so trading is halted. Check Alpaca "
+              "before doing anything else.")  # fmt: skip
+    elif row.filled_qty:
+        why = f" ({row.reason})" if row.reason else ""
+        print(f"{verb} {row.filled_qty} of {row.qty} shares before the order was {row.status}"
+              f"{why}. Run it again for the rest.")  # fmt: skip
+    else:
+        print(f"Not done: {row.status}" + (f" ({row.reason})" if row.reason else ""))
+    if halt:
+        print(f"Trading is still halted: {halt}. When you're satisfied, run `trader resume`.")
+    print("If cloud runs are set up, commit and push state/ so they see this order.")
+    if row.status == "submitted":
+        return EXIT_HALTED
+    return EXIT_OK if row.filled_qty or row.status in ("working", "partial") else EXIT_REJECTED
+
+
 def proposals(config: Config, args: argparse.Namespace, state: Path, companies: object) -> int:
     ledger = Ledger(state)
     states = ledger.states()
@@ -172,6 +208,6 @@ def proposals(config: Config, args: argparse.Namespace, state: Path, companies: 
 
 
 __all__ = [
-    "ProposalError", "approve", "decline", "execute", "halt", "proposals", "propose",
-    "reconcile", "resume",
+    "ProposalError", "approve", "close_stock", "decline", "execute", "halt", "proposals",
+    "propose", "reconcile", "resume",
 ]  # fmt: skip

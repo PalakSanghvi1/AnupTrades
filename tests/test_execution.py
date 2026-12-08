@@ -823,8 +823,10 @@ def test_halt_reasons_add_up_without_repeating(rig):
 
 
 @pytest.mark.parametrize(
-    "env", [{"CLAUDECODE": "1"}, {"CLAUDE_CODE_REMOTE": "true"}, {"TRADER_ROLE": "trader"}]
-)
+    "env",
+    [{"CLAUDECODE": "1"}, {"CLAUDE_CODE_REMOTE": "true"}, {"TRADER_ROLE": "trader"},
+     {"CLAUDECODE": ""}],  # blanking the marker doesn't get past
+)  # fmt: skip
 def test_an_agent_cannot_resume(rig, env):
     rig.halts.set("manual", "stop", by="owner", at=START)
     with pytest.raises(NotOwner):

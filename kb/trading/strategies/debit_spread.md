@@ -42,7 +42,7 @@ With puts it works the same way for a fall: buy the higher strike, sell the lowe
   width, so the full gain usually isn't there in 10 days.
 - **Wide gaps.** At a 10% gap, the hurdle is more than twice as high as at 2%.
 - **Early assignment** of the option you sold, most likely just before a dividend if it's a call.
-  Trading halts, and you'd close the shares at Alpaca yourself.
+  Trading halts, and you'd close the shares yourself with `trader close-stock`.
 
 ## Getting out
 

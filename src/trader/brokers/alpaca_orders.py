@@ -23,7 +23,7 @@ from alpaca.trading.requests import (
 from trader.brokers.alpaca import NEW_YORK, AlpacaPaper
 from trader.brokers.base import BrokerError, OrderRejected
 from trader.credentials import AlpacaPaperKeys
-from trader.models import BrokerOrder, Event, LegFill, OrderTicket, TicketLeg
+from trader.models import BrokerOrder, Event, LegFill, OrderTicket, StockTicket, TicketLeg
 
 Status = Literal["working", "partial", "filled", "cancelled", "rejected"]
 STATUSES: dict[str, Status] = {
@@ -78,7 +78,21 @@ class AlpacaPaperTrading(AlpacaPaper):
         return broker  # type: ignore[return-value]
 
     def submit(self, ticket: OrderTicket) -> BrokerOrder:
-        request = self._request(ticket)
+        return self._place(self._request(ticket), ticket.client_order_id)
+
+    def submit_stock(self, ticket: StockTicket) -> BrokerOrder:
+        request = LimitOrderRequest(
+            symbol=ticket.symbol,
+            qty=ticket.qty,
+            side=OrderSide(ticket.side),
+            time_in_force=TimeInForce.DAY,
+            limit_price=float(ticket.limit_price),
+            client_order_id=ticket.client_order_id,
+            extended_hours=False,
+        )
+        return self._place(request, ticket.client_order_id)
+
+    def _place(self, request: LimitOrderRequest, client_order_id: str) -> BrokerOrder:
         try:
             placed = self._trading.submit_order(request)
         except APIError as e:
@@ -87,7 +101,7 @@ class AlpacaPaperTrading(AlpacaPaper):
             raise BrokerError(f"the order's answer was unclear (HTTP {e.status_code})") from None
         except requests.RequestException as e:
             raise BrokerError(f"lost contact while sending ({type(e).__name__})") from None
-        return self._ask("the order just sent", lambda: self._order(placed, ticket.client_order_id))
+        return self._ask("the order just sent", lambda: self._order(placed, client_order_id))
 
     @staticmethod
     def _why(e: APIError) -> str:

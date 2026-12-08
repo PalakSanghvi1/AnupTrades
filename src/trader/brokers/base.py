@@ -18,6 +18,7 @@ from trader.models import (
     OrderTicket,
     Position,
     Quote,
+    StockTicket,
     Trade,
 )
 
@@ -60,6 +61,10 @@ class Broker(Protocol):
 
 class TradingBroker(Broker, Protocol):
     def submit(self, ticket: OrderTicket) -> BrokerOrder: ...
+
+    def submit_stock(self, ticket: StockTicket) -> BrokerOrder:
+        """Close stock with a limit order: day only, regular hours only."""
+        ...
 
     def find_order(self, client_order_id: str) -> BrokerOrder | None:
         """The order sent with this id, or None if the broker says there isn't one."""
