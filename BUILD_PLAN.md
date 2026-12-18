@@ -421,6 +421,12 @@ Carried forward:
 
 Status 2026-11-25: built, with 1,009 tests. A deliberately bad proposal for every rule is rejected, and a forced mismatch halts (both in tests). A real NVDA option was checked live and failed only the market-closed and old-quote rules. **Still to do before this phase is done:** the owner sends the first paper order during market hours. (Closing stock after an assignment was built on 2026-12-08.)
 
+Status 2026-12-17: the first paper order went through with the owner watching: a PFE $26 put, filled at $0.65 and matching Alpaca's records afterwards ([trade](journal/trades/P-2026-12-17-002.md)). That meets this phase's "done when" list; closing it is still to come. Found on the way:
+
+- **Free option quotes understate the cost.** The screen showed $0.60; the order filled at $0.65. The ledger's pessimistic price was taken from the same quote, so it came out *better* than the real fill. Until the real-time feed (Phase 6), the pessimistic ledger isn't pessimistic.
+- **A fill is dated when we first see it,** not when it happened, because nothing reads Alpaca's fill time yet.
+- **A loose limit is caught.** The first attempt was set $0.15 above a price that then fell, and the rule against a limit far above the market stopped it.
+
 How it behaves:
 
 - **During a drawdown halt, closes that reduce risk can still go out** (owner, 2026-11-25); new trades wait until the owner resumes. Every other halt (the owner's own `trader halt`, a records mismatch, an unknown order, fill or event, an assignment, an order whose fate isn't known, or a halt file that can't be read) blocks everything. The daily and weekly loss stops block new trades only.

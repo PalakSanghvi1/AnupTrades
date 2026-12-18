@@ -15,7 +15,9 @@ read in full, so recheck anything a trade depends on.
 
 ## Upcoming dates
 
-- Guidance for 2027 is expected in mid-December, which could move it inside a 10-day hold. (2026-11-03, [AlphaSense summary](https://www.alpha-sense.com/earnings/pfe/))
+- Guidance for 2027 came out: revenue of $58 to $61 billion and adjusted earnings of $2.70 to $2.90 a share, both below 2026, with about $5 billion of sales lost to expired patents. (2026-12-15, [Pfizer release](https://www.businesswire.com/news/home/20261215485126/en/Pfizer-Reaffirms-Full-Year-2026-Guidance-and-Provides-Full-Year-2027-Guidance))
+- The stock closed at $26.59 that day, down 4.9%. (2026-12-15, [Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/stock-market-today-dec-15-225802932.html), search summary)
+- Next ex-dividend date 2027-01-22, $0.43 a share. (2026-12-17, [StockAnalysis](https://stockanalysis.com/stocks/pfe/dividend/), search summary)
 - Next earnings about 2027-02-01. (2026-11-25, Finnhub estimate)
 
 ## Option liquidity
@@ -25,10 +27,10 @@ read in full, so recheck anything a trade depends on.
 
 ## Our trades
 
-- None yet.
+- [P-2026-12-17-002](../../journal/trades/P-2026-12-17-002.md): bought one $26 put, January 15,
+  for $65 on 2026-12-17. Open.
 
 ## Open questions
 
-- On what day is the 2027 guidance?
+- Does the stock keep drifting down after weak guidance, or has the bad news been priced in?
 - A cheap option isn't a good one: the stock moves slowly, so the hurdle may be hard to clear.
-- When is the next ex-dividend date?

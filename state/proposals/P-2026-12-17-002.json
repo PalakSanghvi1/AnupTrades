@@ -1,0 +1,42 @@
+{
+  "id": "P-2026-12-17-002",
+  "created_at": "2026-12-17T14:18:10-05:00",
+  "action": "open",
+  "strategy": "long_put",
+  "underlying": "PFE",
+  "legs": [
+    {
+      "side": "buy",
+      "type": "put",
+      "strike": 26,
+      "expiry": "2027-01-15",
+      "qty": 1
+    }
+  ],
+  "limit_price": 0.65,
+  "thesis": "First supervised paper order. Its main purpose is to prove that sending, filling, recording and closing work, so the cost is kept small. It doesn't count toward Gate A. The direction is a low-confidence guess, not a tested edge: on 2026-12-15 Pfizer guided 2027 adjusted earnings to $2.70-$2.90 a share, below its 2026 range of $2.95-$3.05 and below what analysts were reported to expect. The stock fell 4.9% that day to $26.59 and was $25.89 when this was written. The guess is that it keeps drifting down as analysts cut their estimates. Drift after company news is H-005, which is untested and expected to fail, and random puts lost money on average in D-002. This repeats P-2026-12-17-001, which wasn't sent because its limit was too far above a price that had fallen.",
+  "expected": {
+    "direction": "down",
+    "move_pct": 4,
+    "by": "2026-12-31"
+  },
+  "invalidation": "PFE closes above $26.59, its close on the day of the guidance. That would mean the drop is being bought back.",
+  "exit_plan": {
+    "take_profit": "Sell if the option's bid reaches $1.10.",
+    "stop": "Sell if the option's bid falls to $0.36, or if PFE closes above $26.59.",
+    "time_stop": "2026-12-31"
+  },
+  "confidence": "low",
+  "sources": [
+    "kb/companies/PFE.md",
+    "https://www.businesswire.com/news/home/20261215485126/en/Pfizer-Reaffirms-Full-Year-2026-Guidance-and-Provides-Full-Year-2027-Guidance",
+    "https://finance.yahoo.com/markets/stocks/articles/stock-market-today-dec-15-225802932.html",
+    "kb/trading/hypotheses.md"
+  ],
+  "plain_summary": {
+    "max_loss_usd": 65,
+    "max_gain_usd": 2535,
+    "breakeven": 25.35,
+    "needs": "PFE below $25.35 on Jan 15, or a quick enough fall before Dec 31"
+  }
+}
