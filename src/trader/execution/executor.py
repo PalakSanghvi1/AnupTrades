@@ -49,6 +49,8 @@ ACTIVITY_LOOKBACK = timedelta(days=7)
 ACTIVITY_WINDOW = timedelta(days=60)
 # How far back to look for the account's highest daily close, the first time.
 HISTORY_FOR_HIGH = timedelta(days=365)
+# Dividends: a bit over a year back shows how often a stock pays; ahead covers any trade.
+DIVIDENDS_BACK, DIVIDENDS_AHEAD = timedelta(days=400), timedelta(days=90)
 BY_SETTINGS = "settings: approval not required"
 # Closing stock: how far through the last trade the limit goes by default, so it fills at once.
 STOCK_THROUGH = Decimal("0.01")
@@ -150,6 +152,14 @@ class Executor:
                 earnings = self._companies.facts(p.underlying)
             except CompanyDataError:
                 earnings = None  # the earnings rule treats this as not known
+        ex_dividends = None
+        if opening and any(x.side == "sell" and x.type == "call" for x in p.legs):
+            try:
+                ex_dividends = self._broker.ex_dividends(
+                    p.underlying, today - DIVIDENDS_BACK, today + DIVIDENDS_AHEAD
+                )
+            except BrokerError:
+                ex_dividends = None  # the dividend rule treats this as not known
         return Context(
             config=self._config,
             now=now,
@@ -168,6 +178,7 @@ class Executor:
             closing=self._ledger.pending_closes(exclude=p.id),
             **self._starts(today),
             high_water_mark=self._ledger.high_water_mark(),
+            ex_dividends=ex_dividends,
         )
 
     def _starts(self, today: date) -> dict[str, Decimal | None]:

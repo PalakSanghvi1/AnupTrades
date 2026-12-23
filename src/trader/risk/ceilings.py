@@ -65,6 +65,10 @@ MAX_HOLD_TRADING_DAYS = 10
 EARNINGS_MARGIN_DAYS = 5
 UNRELIABLE_EARNINGS_MARGIN_DAYS = 14
 
+# A sold call can be assigned the day before its stock's ex-dividend date. Stay this many
+# calendar days clear after the planned exit, in case the exit runs late.
+DIVIDEND_MARGIN_DAYS = 5
+
 # How far a limit price may be from the market, on the side that gives money away.
 MAX_LIMIT_FROM_MARKET_PCT = 10
 

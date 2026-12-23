@@ -7,6 +7,7 @@ different rule already reports the same gap (for example, a leg that isn't liste
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 from trader.data.screen import contract_problems, universe_problem
 from trader.models import Action, Contract, Leg, Proposal, Strategy
@@ -56,7 +57,12 @@ def receives_money(p: Proposal, c: Context) -> bool | None:
     """Whether this order takes money in (True) or pays it out (False)."""
     if p.action is Action.CLOSE:
         t = trade_being_closed(p, c)
-        return None if t is None else not t.is_credit
+        if t is None:
+            return None
+        # An assignment can leave part of a spread. Selling what's left brings money in and
+        # buying it back costs money, whichever way the whole trade went.
+        sides = {x.side for x in p.legs}
+        return sides == {"sell"} if len(sides) == 1 else not t.is_credit
     s = structure_of(p)
     return None if s is None else s.is_credit
 
@@ -367,6 +373,34 @@ def earnings_clear(p: Proposal, c: Context) -> str | None:
     return f"earnings are expected around {facts.next_earnings}, too close to the planned exit"
 
 
+def dividend_clear(p: Proposal, c: Context) -> str | None:
+    """Whoever bought a call we sold may take our shares just before a dividend, to collect it."""
+    if not any(x.side == "sell" and x.type == "call" for x in p.legs):
+        return None
+    if c.ex_dividends is None:
+        return f"dividend dates for {p.underlying} aren't known, and this trade sells a call"
+    until = p.exit_plan.time_stop + timedelta(days=ceilings.DIVIDEND_MARGIN_DAYS)
+    past = sorted(d for d in c.ex_dividends if d <= c.today)
+    ahead = sorted(d for d in c.ex_dividends if d > c.today)
+    if ahead and ahead[0] <= until:
+        return f"{p.underlying} goes ex-dividend on {ahead[0]}, and this trade sells a call"
+    if not past:
+        return None  # it pays none, or its first is far enough off
+    if len(past) == 1:
+        return (
+            f"when {p.underlying}'s next dividend is due isn't known, and this trade sells a call"
+        )
+    # The next one could still be unannounced, and one announced for later may be a special. So
+    # expect one after the shortest gap of the past year.
+    due = past[-1] + min(b - a for a, b in pairwise(past))
+    if due > until:
+        return None
+    return (
+        f"{p.underlying}'s next ex-dividend date isn't announced but is due around {due}, and "
+        "this trade sells a call"
+    )
+
+
 # --- closing ----------------------------------------------------------------------------
 
 
@@ -432,6 +466,7 @@ ENTRY_RULES: tuple[Rule, ...] = (
     drawdown,
     time_stop_ok,
     earnings_clear,
+    dividend_clear,
 )
 
 # A close reduces risk, so it skips the entry limits but never the quote checks.

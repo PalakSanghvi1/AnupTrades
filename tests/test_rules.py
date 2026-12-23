@@ -112,7 +112,7 @@ def context(**changes):
         halt=None, halt_kinds=frozenset(), contracts=contracts, average_volume=1_000_000,
         earnings=CompanyFacts(symbol="AAPL", next_earnings=date(2027, 1, 27)),
         trading_days=DAYS, open_trades=[], working_trades=[], stock_value={}, entries_today=0,
-        closing={},
+        closing={}, ex_dividends=[],
         day_start_equity=D(10000), week_start_equity=D(10000), high_water_mark=D(10000),
     )  # fmt: skip
     return Context(**{**base, **changes})
@@ -632,3 +632,62 @@ def test_the_real_config_refuses_spreads_for_now(strategy):
 
 def test_the_real_config_still_allows_a_single_call():
     assert failures(proposal(), context(config=REAL_CONFIG)) == set()
+
+
+# --- dividends: a sold call can be assigned the day before the stock's ex-dividend date --
+
+
+@pytest.mark.parametrize(
+    ("dates", "ok"),
+    [
+        (None, False),  # not known
+        ([], True),  # pays none
+        ([date(2026, 12, 1)], False),  # tomorrow
+        ([date(2026, 12, 16)], False),  # within 5 days after the time stop of December 11
+        ([date(2026, 12, 17)], True),
+        ([date(2026, 8, 31), date(2026, 11, 30)], True),  # today: the risk was yesterday
+        ([date(2026, 11, 2)], False),  # only one, so nobody can tell when the next is
+        ([date(2026, 6, 10), date(2026, 9, 10)], False),  # not announced, usually due now
+        ([date(2026, 8, 10), date(2026, 11, 9)], True),  # next one is due in February
+        ([date(2026, 3, 2), date(2026, 6, 1)], False),  # overdue, so it could come any day
+        ([date(2026, 7, 10), date(2026, 10, 9), date(2027, 1, 8)], True),  # announced, later
+        # One is announced for January, but the usual one is due December 11. It may be a special.
+        ([date(2026, 6, 10), date(2026, 9, 10), date(2027, 1, 8)], False),
+    ],
+)
+def test_dividends_near_a_sold_call(dates, ok):
+    found = failures(spread(), context(ex_dividends=dates))
+    assert found == (set() if ok else {"dividend_clear"})
+
+
+def test_dividends_dont_matter_without_a_sold_call():
+    c = context(ex_dividends=None)
+    assert failures(proposal(), c) == set()
+    puts = [contract(type="put"), contract(type="put", strike="55", bid="4.95", ask="5.00")]
+    bull = proposal(
+        strategy="credit_spread", limit_price=D("2.95"),
+        legs=[leg("sell", kind="put", strike="55"), leg("buy", kind="put")],
+        plain_summary={"max_loss_usd": D(205), "max_gain_usd": D(295), "breakeven": D("52.05"),
+                       "needs": "n"},
+    )  # fmt: skip
+    assert "dividend_clear" not in failures(bull, context(ex_dividends=None, contracts=puts))
+
+
+# --- closing what an assignment leaves behind -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("held", "sell", "is_credit"), [("buy", "sell", True), ("sell", "buy", False)]
+)
+def test_the_last_leg_of_a_spread_pays_or_costs_by_its_own_side(held, sell, is_credit):
+    """Selling a leftover option brings money in, even if the whole trade was a credit."""
+    t = trade(
+        underlying="AAPL", legs=[leg(held)], strategy=Strategy.CREDIT_SPREAD, is_credit=is_credit
+    )
+    p = proposal(
+        action="close", closes=t.id, strategy="credit_spread", legs=[leg(sell)],
+        limit_price=D("1.95") if sell == "sell" else D("2.00"),
+    )  # fmt: skip
+    c = context(open_trades=[t])
+    assert rules.receives_money(p, c) is (sell == "sell")
+    assert failures(p, c) == set()

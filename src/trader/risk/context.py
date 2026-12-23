@@ -47,6 +47,9 @@ class Context:
     day_start_equity: Decimal | None
     week_start_equity: Decimal | None
     high_water_mark: Decimal | None
+    # The stock's ex-dividend dates, past year and announced ones ahead. Empty means it paid
+    # none; None means not known. Only looked up when a call is sold.
+    ex_dividends: Sequence[date] | None = None
 
     @property
     def today(self) -> date:

@@ -93,6 +93,19 @@ class Options:
         return NS(data=self.vol)
 
 
+class Actions:
+    def __init__(self):
+        self.rows = [
+            NS(symbol="XYZ", ex_date=date(2027, 1, 22)),
+            NS(symbol="XYZ", ex_date=date(2026, 11, 6)),
+        ]
+        self.asked = []
+
+    def get_corporate_actions(self, request):
+        self.asked.append(request)
+        return NS(data={"cash_dividends": self.rows} if self.rows else {})
+
+
 class NewsFeed:
     def get_news(self, request):
         item = NS(created_at=NOW, headline="h", source="s", url=None, symbols=["XYZ"])
@@ -101,11 +114,13 @@ class NewsFeed:
 
 @pytest.fixture
 def fake():
-    return NS(trading=Trading(), stocks=Stocks(), options=Options(), news=NewsFeed())
+    return NS(trading=Trading(), stocks=Stocks(), options=Options(), news=NewsFeed(),
+              actions=Actions())  # fmt: skip
 
 
 def broker(fake):
-    return AlpacaPaper(fake.trading, fake.stocks, fake.options, fake.news, now=lambda: NOW)
+    return AlpacaPaper(fake.trading, fake.stocks, fake.options, fake.news, now=lambda: NOW,
+                       actions=fake.actions)  # fmt: skip
 
 
 def chain(fake):
@@ -129,7 +144,7 @@ def test_it_has_no_way_to_place_an_order():
     public = {n for n in dir(AlpacaPaper) if not n.startswith("_")}
     assert public == {
         "connect", "clock", "account", "positions", "stock_quotes", "last_trades", "average_volume",
-        "chain", "news", "trading_days", "equity_closes",
+        "chain", "news", "trading_days", "equity_closes", "ex_dividends",
     }  # fmt: skip
 
 
@@ -295,3 +310,43 @@ def test_equity_closes(fake):
     fake.trading.get = lambda path, params: {"timestamp": stamps, "equity": [0, 10000.5, 10100]}
     closes = broker(fake).equity_closes(date(2026, 11, 1), date(2026, 11, 30))
     assert closes == {date(2026, 11, 27): Decimal("10000.5"), date(2026, 11, 30): Decimal("10100")}
+
+
+# --- dividends --------------------------------------------------------------------------
+
+YEAR = (date(2025, 11, 1), date(2027, 3, 1))
+
+
+def test_ex_dividend_dates_are_sorted(fake):
+    assert broker(fake).ex_dividends("XYZ", *YEAR) == [date(2026, 11, 6), date(2027, 1, 22)]
+    (request,) = fake.actions.asked
+    assert request.symbols == ["XYZ"] and [t.value for t in request.types] == ["cash_dividend"]
+    # Alpaca filters by the day the dividend is paid, which can be weeks after the ex-date.
+    assert request.start == YEAR[0] and request.end >= YEAR[1] + timedelta(days=60)
+
+
+def test_only_ex_dates_in_the_range_are_returned(fake):
+    assert broker(fake).ex_dividends("XYZ", date(2026, 11, 7), date(2027, 1, 21)) == []
+    assert broker(fake).ex_dividends("XYZ", date(2026, 11, 6), date(2027, 1, 22)) == [
+        date(2026, 11, 6), date(2027, 1, 22),
+    ]  # fmt: skip
+
+
+def test_a_stock_that_pays_none_has_no_dates(fake):
+    fake.actions.rows = []
+    assert broker(fake).ex_dividends("XYZ", *YEAR) == []
+
+
+@pytest.mark.parametrize(
+    "row", [NS(symbol="ABC", ex_date=date(2027, 1, 22)), NS(symbol="XYZ", ex_date=None)]
+)
+def test_a_dividend_that_makes_no_sense_is_an_error(fake, row):
+    fake.actions.rows = [row]
+    with pytest.raises(BrokerError):
+        broker(fake).ex_dividends("XYZ", *YEAR)
+
+
+def test_dividends_that_cant_be_asked_for_are_an_error(fake):
+    bare = AlpacaPaper(fake.trading, fake.stocks, fake.options, fake.news, now=lambda: NOW)
+    with pytest.raises(BrokerError):
+        bare.ex_dividends("XYZ", *YEAR)

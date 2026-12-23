@@ -9,6 +9,7 @@ What we know, where it came from, and how sure we are.
 | [trading/primer.md](trading/primer.md) | How options work, for a beginner. Start here |
 | [trading/glossary.md](trading/glossary.md) | Every term, in plain words |
 | [trading/strategies/](trading/strategies/) | One page for each strategy we're allowed to use |
+| [trading/assignment.md](trading/assignment.md) | What to do if an option we sold is assigned |
 | [trading/research.md](trading/research.md) | What studies say, and how far each was checked |
 | [trading/hypotheses.md](trading/hypotheses.md) | Ideas written down before they're tested |
 | [trading/lessons.md](trading/lessons.md) | What our own trades have shown. Empty so far |

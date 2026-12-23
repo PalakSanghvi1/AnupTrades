@@ -54,6 +54,10 @@ class Broker(Protocol):
 
     def trading_days(self, first: date, last: date) -> list[date]: ...
 
+    def ex_dividends(self, symbol: str, first: date, last: date) -> list[date]:
+        """Days the stock starts trading without its next cash dividend, announced ones too."""
+        ...
+
     def equity_closes(self, first: date, last: date) -> dict[date, Decimal]:
         """The account's equity at each day's close, as the broker recorded it."""
         ...

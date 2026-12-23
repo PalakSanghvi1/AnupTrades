@@ -63,6 +63,7 @@ class FakeBroker:
         self.closes = {}
         self.looked_since = []
         self.stray_orders = []
+        self.ex_dates = []
 
     # reading
     def clock(self):
@@ -106,6 +107,9 @@ class FakeBroker:
         n = (last - first).days + 1
         days = [first + timedelta(days=i) for i in range(n)]
         return [d for d in days if d.weekday() < 5 and d != date(2026, 12, 25)]
+
+    def ex_dividends(self, symbol, first, last):
+        return [d for d in self.ex_dates if first <= d <= last]
 
     # trading
     def submit(self, ticket):
@@ -1355,3 +1359,24 @@ def test_a_close_on_the_day_a_trade_opened(rig):
     assert rig.ex.propose(cid).allowed
     rig.ex.execute()
     assert rig.state_of(cid) is State.FILLED
+
+
+# --- dividends --------------------------------------------------------------------------
+
+
+def test_a_sold_call_is_checked_against_real_dividend_dates(rig):
+    rig.broker.ex_dates = [date(2026, 12, 8)]
+    assert set(rig.ex.propose(rig.spread()).failures) == {"dividend_clear"}
+
+
+def test_dividend_dates_that_cant_be_read_stop_a_sold_call(rig):
+    def broken(symbol, first, last):
+        raise BrokerError("no answer")
+
+    rig.broker.ex_dividends = broken
+    assert set(rig.ex.propose(rig.spread()).failures) == {"dividend_clear"}
+
+
+def test_a_trade_that_sells_no_call_never_asks_about_dividends(rig):
+    rig.broker.ex_dividends = lambda *a: pytest.fail("asked about dividends")
+    assert rig.ex.propose(rig.write()).allowed

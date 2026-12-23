@@ -8,13 +8,15 @@ from zoneinfo import ZoneInfo
 
 import requests
 from alpaca.common.exceptions import APIError
-from alpaca.data.enums import Adjustment, DataFeed, OptionsFeed
+from alpaca.data.enums import Adjustment, CorporateActionsType, DataFeed, OptionsFeed
 from alpaca.data.historical import (
     NewsClient,
     OptionHistoricalDataClient,
     StockHistoricalDataClient,
 )
+from alpaca.data.historical.corporate_actions import CorporateActionsClient
 from alpaca.data.requests import (
+    CorporateActionsRequest,
     NewsRequest,
     OptionBarsRequest,
     OptionChainRequest,
@@ -38,6 +40,9 @@ SESSIONS = 20  # for average volume
 MIN_SESSIONS = 10
 BATCH = 100  # option symbols per request
 MAX_PAGES = 50
+# Alpaca looks dividends up by the day they're paid. That was at most 50 days after the
+# ex-dividend date for the owner's 50 stocks (checked 2026-12-23), so ask well past it.
+PAID_LATER = timedelta(days=120)
 # The free plan's full-market data is delayed 15 minutes.
 DATA_DELAY = timedelta(minutes=16)
 
@@ -77,8 +82,10 @@ class AlpacaPaper:
         options: Any,
         news: Any,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        actions: Any = None,
     ) -> None:
         self._trading, self._stocks, self._options, self._news = trading, stocks, options, news
+        self._actions = actions
         self._now = now
 
     @classmethod
@@ -90,9 +97,10 @@ class AlpacaPaper:
             OptionHistoricalDataClient(*pair),
             NewsClient(*pair),
         )
-        for client in clients:
+        actions = CorporateActionsClient(*pair)
+        for client in (*clients, actions):
             client._session.mount("https://", _TimeoutAdapter())
-        return cls(*clients)
+        return cls(*clients, actions=actions)
 
     def _ask[T](self, what: str, call: Callable[[], T]) -> T:
         """Run one request, turning any failure into a BrokerError with no key in it."""
@@ -313,6 +321,21 @@ class AlpacaPaper:
             return sorted(d.date for d in days)
 
         return self._ask("the trading calendar", read)
+
+    def ex_dividends(self, symbol: str, first: date, last: date) -> list[date]:
+        def read() -> list[date]:
+            answer = self._actions.get_corporate_actions(
+                CorporateActionsRequest(
+                    symbols=[symbol], types=[CorporateActionsType.CASH_DIVIDEND],
+                    start=first, end=last + PAID_LATER,
+                )
+            )  # fmt: skip
+            rows = answer.data.get("cash_dividends", [])
+            if any(x.symbol != symbol or not isinstance(x.ex_date, date) for x in rows):
+                raise ValueError("a dividend for another stock, or with no date")
+            return sorted({x.ex_date for x in rows if first <= x.ex_date <= last})
+
+        return self._ask(f"{symbol}'s dividends", read)
 
     def equity_closes(self, first: date, last: date) -> dict[date, Decimal]:
         def read() -> dict[date, Decimal]:

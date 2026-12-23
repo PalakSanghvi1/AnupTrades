@@ -52,6 +52,6 @@ breakevens: [46.60, 53.40]
 
 - Maximum loss at most 4% of the account, and all of it covered by cash.
 - 21 to 45 days to expiry. No earnings near. Needs options level 3.
-- Dividends aren't checked by any rule yet.
+- No ex-dividend date from tomorrow until 5 days after the planned exit, because a call is sold.
 - Doesn't count toward Gate A for now.
 - Of the five, this is the one to try last.

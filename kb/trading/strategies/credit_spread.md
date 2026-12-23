@@ -55,6 +55,7 @@ lower one.
 
 - Maximum loss at most 4% of the account, and all of it covered by cash.
 - 21 to 45 days to expiry. No earnings near. Needs options level 3.
-- **Not checked by any rule yet:** dividends. Look up the ex-dividend date before proposing one
-  with a sold call.
+- If a call is sold, no ex-dividend date from tomorrow until 5 days after the planned exit. A sold
+  put doesn't have this problem.
+- If the sold option is assigned, follow the [assignment steps](../assignment.md).
 - Doesn't count toward Gate A for now.
