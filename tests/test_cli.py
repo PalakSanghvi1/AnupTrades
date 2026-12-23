@@ -59,6 +59,7 @@ class FakeBroker:
         return 5_000_000
 
     def chain(self, symbol, first, last):
+        self.window = (first, last)
         return self.options
 
     def news(self, symbol, limit):
@@ -229,6 +230,29 @@ def test_chain_flags_old_quotes(broker, capsys):
 def test_chain_can_show_every_strike(broker, capsys):
     cli.main(["chain", "SPY", "--all"])
     assert "90.00" in capsys.readouterr().out
+
+
+def test_chain_normally_shows_only_the_entry_window(broker):
+    cli.main(["chain", "SPY"])
+    assert broker.window == (date(2026, 12, 16), date(2027, 1, 9))
+
+
+def test_chain_can_show_one_expiry_outside_the_entry_window(broker, capsys):
+    # An open trade still needs a price once it is too close to expiry to be opened.
+    assert cli.main(["chain", "SPY", "--expiry", "2026-12-04"]) == cli.EXIT_OK
+    assert broker.window == (date(2026, 12, 4), date(2026, 12, 4))
+    assert "outside the 21 to 45 days allowed for a new trade" in capsys.readouterr().out
+
+
+def test_chain_does_not_warn_about_an_expiry_inside_the_entry_window(broker, capsys):
+    cli.main(["chain", "SPY", "--expiry", "2026-12-18"])
+    assert "outside the" not in capsys.readouterr().out
+
+
+def test_chain_refuses_an_expiry_that_is_not_a_date(broker):
+    with pytest.raises(SystemExit):
+        cli.main(["chain", "SPY", "--expiry", "soon"])
+    assert not hasattr(broker, "window")
 
 
 def test_chain_warns_about_stocks_we_do_not_trade(broker, capsys):

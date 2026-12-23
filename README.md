@@ -53,6 +53,7 @@ a live trade.
 | `uv run trader status` | Market open or closed, your paper account, open positions |
 | `uv run trader quote SPY AMZN` | Stock prices, with a warning if they can't be trusted |
 | `uv run trader chain SPY` | Options for one stock, and which pass your limits |
+| `uv run trader chain NFLX --expiry 2027-01-15` | One expiry date, for pricing a trade that is already open |
 | `uv run trader screen` | Which stocks on your list pass your rules today (takes about a minute) |
 | `uv run trader screen --sector energy` | The same for one sector |
 | `uv run trader news AMZN` | Recent headlines |

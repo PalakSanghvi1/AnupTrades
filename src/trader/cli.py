@@ -4,7 +4,7 @@ import argparse
 import re
 import sys
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from importlib.metadata import version
 from types import SimpleNamespace
@@ -234,7 +234,8 @@ def _contract_row(c: Contract, verdict: str) -> str:
 
 def _chain(config: Config, args: argparse.Namespace) -> int:
     broker, at = connect(config), now()
-    first, last = expiry_window(config, at.date())
+    opens, closes = expiry_window(config, at.date())
+    first, last = (args.expiry, args.expiry) if args.expiry else (opens, closes)
     last_trade = broker.last_trades([args.symbol])[args.symbol]
     contracts = broker.chain(args.symbol, first, last)
     if not args.all:
@@ -244,7 +245,10 @@ def _chain(config: Config, args: argparse.Namespace) -> int:
     if problem:
         print(f"Note: {args.symbol} can't be traded ({problem}). Shown for information only.")
     print(f"{args.symbol} last traded at {_usd(last_trade.price)}, {_age(last_trade, at)} ago.")
-    print(f"Options expiring {first} to {last}:")
+    print(f"Options expiring {first}:" if args.expiry else f"Options expiring {first} to {last}:")
+    if not opens <= first <= closes:
+        low, high = config.risk.timing.entry_dte_range
+        print(f"Note: that's outside the {low} to {high} days allowed for a new trade.")
     print("expiry     type    strike      bid      ask   gap%  open int  volume  delta  verdict")
     rows = sorted(contracts, key=lambda c: (c.expiry, c.type, c.strike))
     liquid = 0
@@ -406,6 +410,13 @@ def _ticker(text: str) -> str:
     return symbol
 
 
+def _date(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a date like 2027-01-15") from None
+
+
 def _idea(text: str) -> str:
     idea = text.strip().upper()
     if not re.fullmatch(r"[HD]-\d{3}", idea):
@@ -456,6 +467,12 @@ def _parser() -> argparse.ArgumentParser:
     chain = add("chain", _chain, "options for one stock in the allowed expiry range")
     chain.add_argument("symbol", type=_ticker, metavar="TICKER")
     chain.add_argument("--all", action="store_true", help="every strike, not just near the price")
+    chain.add_argument(
+        "--expiry",
+        type=_date,
+        metavar="YYYY-MM-DD",
+        help="only this expiry, even if it's too close or too far for a new trade",
+    )
     sc = add("screen", _screen, "which stocks pass the universe and liquidity rules")
     sc.add_argument("symbols", nargs="*", type=_ticker, metavar="TICKER", help="default: the list")
     sc.add_argument("--sector", help="only this sector (tech, health, pharma or energy)")
