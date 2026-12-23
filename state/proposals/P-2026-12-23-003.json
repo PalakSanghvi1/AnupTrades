@@ -1,0 +1,42 @@
+{
+  "id": "P-2026-12-23-003",
+  "created_at": "2026-12-23T19:35:36+00:00",
+  "action": "close",
+  "closes": "P-2026-12-17-002",
+  "strategy": "long_put",
+  "underlying": "PFE",
+  "legs": [
+    {
+      "side": "sell",
+      "type": "put",
+      "strike": 26,
+      "expiry": "2027-01-15",
+      "qty": 1
+    }
+  ],
+  "limit_price": 0.29,
+  "thesis": "Close P-2026-12-17-002 because its written stop was reached: sell if the option's bid falls to $0.36. The bid was $0.35 at about 2:05 PM ET and $0.31 when this was written on 2026-12-23. The free quote moved between $0.22 and $0.35 in between, so P-2026-12-23-001 (limit $0.32) expired unsent and P-2026-12-23-002 (limit $0.22) was rejected. This limit is 2 cents under the bid. PFE rose from $25.89 at entry to $26.44 instead of drifting down. The owner asked for the close in the session.",
+  "expected": {
+    "direction": "sideways",
+    "move_pct": 0,
+    "by": "2026-12-23"
+  },
+  "invalidation": "Nothing to disprove: this only ends an open trade. If the bid falls below $0.29 before the order fills, it needs a new close proposal at a current price.",
+  "exit_plan": {
+    "take_profit": "Not applicable: this order closes the trade.",
+    "stop": "This order carries out the stop of P-2026-12-17-002.",
+    "time_stop": "2026-12-31"
+  },
+  "confidence": "high",
+  "sources": [
+    "state/proposals/P-2026-12-17-002.json",
+    "journal/trades/P-2026-12-17-002.md",
+    "trader chain PFE, 2026-12-23 19:35 UTC"
+  ],
+  "plain_summary": {
+    "max_loss_usd": 65,
+    "max_gain_usd": 2535,
+    "breakeven": 25.35,
+    "needs": "These figures describe the original trade. Selling at the $0.29 limit brings in $29 and ends it with a loss of about $36 before fees."
+  }
+}

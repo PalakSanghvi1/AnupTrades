@@ -27,7 +27,7 @@ read in full, so recheck anything a trade depends on.
 
 ## Our trades
 
-- Bought one $26 put, January 15, for $65. Open. (2026-12-17, [P-2026-12-17-002](../../journal/trades/P-2026-12-17-002.md))
+- Bought one $26 put, January 15, for $65 on 2026-12-17; sold for $29 at its stop. (2026-12-23, [P-2026-12-17-002](../../journal/trades/P-2026-12-17-002.md))
 
 ## Open questions
 
