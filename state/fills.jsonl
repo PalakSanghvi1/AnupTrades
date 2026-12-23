@@ -1,2 +1,4 @@
 {"proposal_id":"P-2026-12-17-002","broker_order_id":"46cde7fc-e113-4a13-be66-ff742ffb0fbe","at":"2026-12-18T01:44:29.929255Z","symbol":"PFE270115P00026000","side":"buy","qty":1,"price":"0.6500","pessimistic_price":"0.6"}
 {"proposal_id":"P-2026-12-23-003","broker_order_id":"f428b4dd-34c1-4da9-8289-2ed0cbf7c69e","at":"2026-12-23T19:40:49.500183Z","symbol":"PFE270115P00026000","side":"sell","qty":1,"price":"0.2900","pessimistic_price":"0.31"}
+{"proposal_id":"P-2026-12-23-004","broker_order_id":"98367eb0-47ed-4c2b-a544-8b85a6b998fb","at":"2026-12-23T20:27:43.875724Z","symbol":"NFLX270115P00062000","side":"sell","qty":1,"price":"0.9800","pessimistic_price":"0.96"}
+{"proposal_id":"P-2026-12-23-004","broker_order_id":"98367eb0-47ed-4c2b-a544-8b85a6b998fb","at":"2026-12-23T20:27:43.875724Z","symbol":"NFLX270115P00061000","side":"buy","qty":1,"price":"0.7300","pessimistic_price":"0.66"}

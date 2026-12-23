@@ -1,0 +1,49 @@
+{
+  "id": "P-2026-12-23-004",
+  "created_at": "2026-12-23T14:59:11-05:00",
+  "action": "open",
+  "strategy": "credit_spread",
+  "underlying": "NFLX",
+  "legs": [
+    {
+      "side": "sell",
+      "type": "put",
+      "strike": 62,
+      "expiry": "2027-01-15",
+      "qty": 1
+    },
+    {
+      "side": "buy",
+      "type": "put",
+      "strike": 61,
+      "expiry": "2027-01-15",
+      "qty": 1
+    }
+  ],
+  "limit_price": 0.25,
+  "thesis": "First supervised spread. Its main purpose is to prove that a two-part order is sent, filled, recorded and closed correctly, at small cost. It doesn't count toward Gate A. The view is low confidence, not a tested edge: Netflix was at $64.53, up from a $59.41 close on 2026-12-14, reports earnings on 2027-01-21, after the planned exit, and pays no dividend, so nothing is scheduled that should push it below $62 in 10 trading days. A rough check on past 10-day moves had trades like this winning about 55 to 60% of the time and losing a few dollars on average after the price gaps.",
+  "expected": {
+    "direction": "sideways",
+    "move_pct": 0,
+    "by": "2027-01-08"
+  },
+  "invalidation": "NFLX closes below $62, the strike we sold.",
+  "exit_plan": {
+    "take_profit": "Close when the spread can be bought back for $0.10 or less.",
+    "stop": "Close if buying it back costs $0.55 or more, or if NFLX closes below $62.",
+    "time_stop": "2027-01-08"
+  },
+  "confidence": "low",
+  "sources": [
+    "kb/companies/NFLX.md",
+    "https://www.stocktitan.net/news/NFLX/netflix-to-announce-fourth-quarter-2026-financial-mux7scc90ohr.html",
+    "kb/trading/strategies/credit_spread.md",
+    "kb/trading/assignment.md"
+  ],
+  "plain_summary": {
+    "max_loss_usd": 75.0,
+    "max_gain_usd": 25.0,
+    "breakeven": 61.75,
+    "needs": "NFLX above $61.75 on Jan 15, or staying near or above $62 until Jan 8"
+  }
+}

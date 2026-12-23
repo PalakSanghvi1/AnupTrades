@@ -437,7 +437,7 @@ How it behaves:
 - **Orders are written down before they're sent**, and carry the proposal id. An order whose fate isn't known halts trading and is never sent again.
 - A proposal that closes a trade names it in a new field, `closes`.
 
-Not yet confirmed with a real order: the fills Alpaca reports for each leg of a spread, and the sign of the quantity on assignment activity. Alpaca's order page says a positive multi-leg price is a debit and a negative one is a credit.
+Not yet confirmed with a real order: the fills Alpaca reports for each leg of a spread, and the sign of the quantity on assignment activity. Alpaca's order page says a positive multi-leg price is a debit and a negative one is a credit. **Update 2026-12-23:** a real paper spread confirmed that each leg's fill is reported with its own price, and that a negative price is a credit ([trade](journal/trades/P-2026-12-23-004.md)). The assignment sign is still unconfirmed.
 
 ### Phase 4: Knowledge base bootstrap
 

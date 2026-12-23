@@ -15,7 +15,7 @@ read in full, so recheck anything a trade depends on.
 
 ## Upcoming dates
 
-- Next earnings about 2027-01-18, which is a market holiday, so the date is wrong by at least a day. (2026-11-25, Finnhub estimate)
+- Next earnings on 2027-01-21, after the close. (2026-12-14, [Netflix release via StockTitan](https://www.stocktitan.net/news/NFLX/netflix-to-announce-fourth-quarter-2026-financial-mux7scc90ohr.html), search summary)
 
 ## Option liquidity
 
@@ -24,9 +24,9 @@ read in full, so recheck anything a trade depends on.
 
 ## Our trades
 
-- None yet.
+- Sold a $62 / $61 put credit spread, January 15, for $25. Open. (2026-12-23, [P-2026-12-23-004](../../journal/trades/P-2026-12-23-004.md))
 
 ## Open questions
 
-- What is the real earnings date?
+- Does it stay above $62 until early January?
 - Netflix's own letter hasn't been read yet.
